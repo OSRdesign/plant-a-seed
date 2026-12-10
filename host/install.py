@@ -1,0 +1,64 @@
+"""Add (or remove) the companion's hooks in Claude Code settings.
+
+    python host/install.py              this project only
+    python host/install.py --global     every project
+    python host/install.py --remove     (combine with --global if installed that way)
+    add --no-button to show status only, never answer permission requests
+"""
+import json
+import shutil
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BASE = "http://127.0.0.1:47653"
+MARKS = (BASE, str(HERE / "hook.py").replace("\\", "/"))
+
+
+def ours(hook):
+    text = json.dumps(hook).replace("\\\\", "/")
+    return any(m in text for m in MARKS)
+
+
+def main():
+    root = Path.home() if "--global" in sys.argv else HERE.parent
+    path = root / ".claude" / ("settings.json" if "--global" in sys.argv else "settings.local.json")
+    settings = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if path.exists():
+        shutil.copy(path, path.with_suffix(".json.bak"))
+    hooks = settings.get("hooks", {})
+
+    for event in list(hooks):  # drop earlier companion entries
+        groups = []
+        for group in hooks[event]:
+            kept = [h for h in group.get("hooks", []) if not ours(h)]
+            if kept:
+                groups.append({**group, "hooks": kept})
+        if groups:
+            hooks[event] = groups
+        else:
+            del hooks[event]
+
+    if "--remove" not in sys.argv:
+        python = sys.executable.replace("\\", "/")
+        command = {"type": "command", "command": python, "args": [MARKS[1]], "timeout": 10}
+        event = {"type": "http", "url": BASE + "/event", "timeout": 3}
+        for name in ("SessionStart", "UserPromptSubmit"):
+            hooks.setdefault(name, []).append({"hooks": [command]})
+        for name in ("PreToolUse", "PostToolUse", "PostToolUseFailure", "Notification", "Stop", "SessionEnd"):
+            hooks.setdefault(name, []).append({"hooks": [event]})
+        if "--no-button" not in sys.argv:
+            ask = {"type": "http", "url": BASE + "/permission", "timeout": 30}
+            hooks.setdefault("PermissionRequest", []).append({"hooks": [ask]})
+
+    if hooks:
+        settings["hooks"] = hooks
+    else:
+        settings.pop("hooks", None)
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    print(("Removed from " if "--remove" in sys.argv else "Installed in ") + str(path))
+
+
+if __name__ == "__main__":
+    main()

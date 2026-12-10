@@ -1,0 +1,8 @@
+backup/
+.claude/
+.pio/
+.vscode/
+__pycache__/
+sprites/out/
+host/stats.json
+*.bak

@@ -1,0 +1,324 @@
+"""Background bridge between Claude Code hooks (HTTP on localhost) and the dongle (serial).
+
+POST /event       any hook payload: updates what the dongle shows
+POST /permission  a PermissionRequest payload: waits for the button, answers the hook
+POST /quit        stop the bridge
+"""
+import json
+import os
+import threading
+import time
+import unicodedata
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import serial
+
+from device import open_dongle
+from pcstats import Sampler
+
+HOST, PORT = "127.0.0.1", 47653
+ASK_SECONDS = 20          # then the question goes back to the PC
+MAX_ASK_CHARS = 240       # longer requests cannot be approved on the tiny screen
+MAX_ASK_LINES = 14        # nor can taller ones: everything must scroll past before the timeout
+STATS_FILE = Path(__file__).parent / "stats.json"
+NEVER_ASK = {"AskUserQuestion", "ExitPlanMode"}  # these need the real dialog
+
+lock = threading.RLock()
+link = None               # serial port
+sessions = {}             # session_id -> {state, title, detail, at}
+projects = {}             # session_id -> folder name first seen (later cwds may be subfolders)
+question = None           # {id, event, answer, session}
+watching = False          # is the monitor page on screen?
+visited = ""              # the last date a prompt was sent: that is what grows the garden
+ask_lock = threading.Lock()
+stats = {"done": 0, "tools": 0, "allow": 0, "deny": 0}
+
+
+def clean(text, limit):
+    """ASCII only, no protocol characters. Returns (text, lossless)."""
+    text = str(text).replace("\r", "").replace("\t", "  ")
+    out, lossless = [], True
+    for ch in unicodedata.normalize("NFKD", text):
+        if unicodedata.combining(ch):
+            continue
+        if ch == "\n":
+            out.append("\x1f")
+        elif " " <= ch <= "~":
+            out.append(ch)
+        else:
+            out.append("?")
+            lossless = False
+    joined = "".join(out)
+    return joined[:limit], lossless and len(joined) <= limit
+
+
+def send(*fields):
+    global link
+    with lock:
+        if link:
+            try:
+                link.write(("\t".join(str(f) for f in fields) + "\n").encode())
+            except (serial.SerialException, OSError):
+                drop()
+
+
+def drop():
+    global link
+    with lock:
+        if link:
+            try:
+                link.close()
+            except Exception:
+                pass
+        link = None
+
+
+def current():
+    """The most interesting session: busy ones first, then the latest."""
+    now = time.time()
+    for sid in [k for k, v in sessions.items() if now - v["at"] > 3600]:
+        del sessions[sid]
+    for v in sessions.values():
+        if v["state"] in ("done", "oops") and now - v["at"] > 20:
+            v.update(state="idle", title="Ready", detail="your turn")
+        elif v["state"] == "idle" and now - v["at"] > 600:
+            v.update(state="sleep", title="zzz", detail="")
+    if not sessions:
+        return {"state": "sleep", "title": "zzz", "detail": "waiting for Claude"}
+    busy = lambda v: v["state"] not in ("idle", "sleep", "done")
+    return max(sessions.values(), key=lambda v: (busy(v), v["at"]))
+
+
+def refresh():
+    v = current()
+    send("S", v["state"], clean(v["title"], 13)[0], clean(v["detail"], 140)[0], len(sessions))
+    send("T", stats["done"], stats["tools"], stats["allow"], stats["deny"])
+    now = time.localtime()
+    day = time.strftime("%Y%m%d", now)
+    send("G", day, now.tm_hour, int(visited == day))
+
+
+def save_stats():
+    try:
+        STATS_FILE.write_text(json.dumps(stats))
+    except OSError:
+        pass
+
+
+def project(payload):
+    name = os.path.basename(str(payload.get("cwd", "")).rstrip("\\/"))
+    if not name:
+        return projects.get(payload.get("session_id", "?"), "")
+    return projects.setdefault(payload.get("session_id", "?"), name)
+
+
+def header(payload, tool):
+    """'project: Tool' in the 22 characters the yellow bar has."""
+    tool = clean(tool.split("__")[-1], 10)[0]
+    name = clean(project(payload), 100)[0]
+    room = 22 - len(tool) - 2
+    if len(name) > room:
+        name = name[:room - 1] + "~"
+    return f"{name}: {tool}" if name else tool
+
+
+def describe(tool, data):
+    """(animation, title, detail) for a tool call."""
+    data = data if isinstance(data, dict) else {}
+    name = os.path.basename(str(data.get("file_path") or data.get("notebook_path") or ""))
+    if tool in ("Edit", "Write", "NotebookEdit"):
+        return "type", "Coding", name
+    if tool == "Read":
+        return "read", "Reading", name
+    if tool in ("Grep", "Glob", "ToolSearch"):
+        return "search", "Searching", data.get("pattern") or data.get("query") or ""
+    if tool in ("Bash", "PowerShell"):
+        return "run", "Running", data.get("description") or data.get("command") or ""
+    if tool in ("WebFetch", "WebSearch"):
+        return "web", "Browsing", data.get("query") or data.get("url") or ""
+    if tool in ("Agent", "Task", "Workflow"):
+        return "agents", "Delegating", data.get("description") or ""
+    if tool == "AskUserQuestion":
+        return "ask", "Question!", "answer on the PC"
+    return "think", "Working", tool.split("__")[-1]
+
+
+def on_event(p):
+    global visited
+    event, sid = p.get("hook_event_name"), p.get("session_id", "?")
+    with lock:
+        if event == "UserPromptSubmit" and sid != "demo":
+            visited = time.strftime("%Y%m%d")
+        project(p)  # remember the folder as early as possible
+        if question and question["session"] == sid and event in ("Stop", "PostToolUse", "PostToolUseFailure",
+                                                                 "UserPromptSubmit", "SessionEnd"):
+            send("X", question["id"])  # it was answered somewhere else
+            question["event"].set()
+        if event == "SessionEnd":
+            sessions.pop(sid, None)
+            refresh()
+            return
+        if p.get("agent_id") and event == "Stop":
+            return
+        if event == "SessionStart":
+            new = ("idle", "Hello!", os.path.basename(p.get("cwd", "")))
+        elif event == "UserPromptSubmit":
+            new = ("think", "Thinking", "")
+        elif event == "PreToolUse":
+            new = describe(p.get("tool_name", ""), p.get("tool_input"))
+            stats["tools"] += 1
+        elif event == "PostToolUse":
+            new = ("think", "Thinking", "")
+        elif event == "PostToolUseFailure":
+            new = ("oops", "Oops", p.get("tool_name", "") + " failed")
+        elif event == "Stop":
+            new = ("done", "Done!", "your turn")
+            stats["done"] += 1
+            save_stats()
+        elif event == "Notification" and p.get("notification_type") in ("permission_prompt", "elicitation_dialog",
+                                                                      "agent_needs_input"):
+            new = ("ask", "Need you!", "look at the PC")
+        else:
+            return
+        sessions[sid] = {"state": new[0], "title": new[1], "detail": new[2], "at": time.time()}
+        refresh()
+
+
+def on_permission(p):
+    """Return the hook's JSON answer, or {} to let the normal dialog appear."""
+    global question
+    tool, data = p.get("tool_name", ""), p.get("tool_input") or {}
+    if tool in NEVER_ASK or not link or not ask_lock.acquire(blocking=False):
+        return {}
+    try:
+        raw = (data.get("command") or data.get("file_path") or data.get("url")
+               or json.dumps(data, ensure_ascii=False))
+        text, complete = clean(raw, MAX_ASK_CHARS)
+        # 20 columns is a safe estimate for 26 with wrapping at spaces
+        complete = complete and sum(len(part) // 20 + 1 for part in text.split("\x1f")) <= MAX_ASK_LINES
+        q = {"id": uuid.uuid4().hex[:8], "event": threading.Event(), "answer": "pc",
+             "session": p.get("session_id", "?")}
+        with lock:
+            question = q
+            send("P", q["id"], header(p, tool), text, int(complete), ASK_SECONDS)
+        q["event"].wait(ASK_SECONDS + 2)
+        with lock:
+            question = None
+            answer = q["answer"]
+            if answer == "allow" and not complete:
+                answer = "pc"
+            if answer in ("allow", "deny"):
+                stats[answer] += 1
+                save_stats()
+            else:
+                send("X", q["id"])
+            refresh()
+        if answer not in ("allow", "deny"):
+            return {}
+        decision = {"behavior": answer}
+        if answer == "deny":
+            decision["message"] = "Denied with the button on the USB dongle."
+        return {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}}
+    finally:
+        ask_lock.release()
+
+
+def serial_loop():
+    """Keep the port open, read button answers, refresh the screen."""
+    global link, watching
+    last = sampled = 0.0
+    sampler = Sampler()
+    while True:
+        if not link:
+            s = open_dongle()
+            if not s:
+                time.sleep(2)
+                continue
+            with lock:
+                link, watching = s, False
+                send("PAGE?")
+                refresh()
+        try:
+            line = link.readline().decode("ascii", "replace").strip()
+        except (serial.SerialException, OSError, AttributeError):
+            drop()
+            continue
+        parts = line.split("\t")
+        with lock:
+            if len(parts) == 3 and parts[0] == "D" and question and parts[1] == question["id"]:
+                question["answer"] = parts[2]
+                question["event"].set()
+            if len(parts) == 2 and parts[0] == "V":
+                watching, sampled = parts[1] == "monitor", 0.0
+        if time.time() - sampled >= 1:
+            sampled = time.time()
+            try:
+                send("M", *sampler.sample(watching))
+            except OSError:
+                pass
+        with lock:
+            if time.time() - last > 5:
+                last = time.time()
+                if not question:
+                    refresh()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        # Web pages can reach localhost: refuse anything a browser would send.
+        if self.headers.get("Origin") or self.headers.get("Host") != f"{HOST}:{PORT}" \
+                or "application/json" not in self.headers.get("Content-Type", ""):
+            self.send_error(403)
+            return
+        try:
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            payload = json.loads(body or b"{}")
+        except ValueError:
+            self.send_error(400)
+            return
+        if self.path == "/permission":
+            reply = on_permission(payload)
+        elif self.path == "/event":
+            on_event(payload)
+            reply = {}
+        elif self.path == "/quit":
+            reply = {}
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+        else:
+            self.send_error(404)
+            return
+        out = json.dumps(reply).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *args):
+        pass
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = False  # on Windows reuse would let two bridges run
+    daemon_threads = True
+
+
+def main():
+    try:
+        stats.update(json.loads(STATS_FILE.read_text()))
+    except (OSError, ValueError):
+        pass
+    try:
+        server = Server((HOST, PORT), Handler)
+    except OSError:
+        return  # already running
+    threading.Thread(target=serial_loop, daemon=True).start()
+    server.serve_forever()
+    save_stats()
+    drop()
+
+
+if __name__ == "__main__":
+    main()
