@@ -41,6 +41,17 @@ def dongle(screen, scale=3):
     return img
 
 
+def save_gif(frames, path, duration):
+    """One palette for the whole animation: per-frame palettes made some viewers show wrong colours."""
+    picks = frames[::max(1, len(frames) // 12)]
+    sample = Image.new("RGB", (picks[0].width, picks[0].height * len(picks)))
+    for i, frame in enumerate(picks):
+        sample.paste(frame, (0, i * picks[0].height))
+    palette = sample.quantize(colors=255, dither=Image.Dither.NONE)
+    out = [frame.quantize(palette=palette, dither=Image.Dither.NONE) for frame in frames]
+    out[0].save(path, save_all=True, append_images=out[1:], duration=duration, loop=0, optimize=False, disposal=1)
+
+
 def screen(name):
     return Image.open(DOCS / "screens" / f"{name}.png").convert("RGB")
 
@@ -88,8 +99,8 @@ def main():
     for f in range(0, 240, 2):
         card = Image.new("RGBA", dongle(wish_frame(0), 3).size, PAPER)
         card.alpha_composite(dongle(wish_frame(f), 3))
-        frames.append(card.convert("P", palette=Image.ADAPTIVE, colors=64))
-    frames[0].save(DOCS / "wish.gif", save_all=True, append_images=frames[1:], duration=200, loop=0, optimize=True)
+        frames.append(card.convert("RGB"))
+    save_gif(frames, DOCS / "wish.gif", 200)
 
     scenes = (make_savers.space, make_savers.campfire, make_savers.bughunt, make_savers.dive)
     frames = []
@@ -100,8 +111,8 @@ def main():
             scene(ImageDraw.Draw(img), f)
             card.paste(img, (6 + i * 166, 6))
         card = card.resize((card.width * 2, card.height * 2), Image.NEAREST)
-        frames.append(card.convert("P", palette=Image.ADAPTIVE, colors=64))
-    frames[0].save(DOCS / "scenes.gif", save_all=True, append_images=frames[1:], duration=200, loop=0, optimize=True)
+        frames.append(card)
+    save_gif(frames, DOCS / "scenes.gif", 200)
 
     sheet([("think", "thinking"), ("type", "coding"), ("run", "running"), ("done", "done"),
            ("ask", "may I?"), ("monitor", "your PC")], 3, DOCS / "companion.png", "A companion while you work")
