@@ -74,9 +74,12 @@ Run `connect` with `--button` and/or `--statusline` as answered. A backup of the
 Ask if they want it. The board still needs power from a charger or power bank. With the board on USB:
 1. `ble-key`.
 2. They tap **More > Bluetooth > Pair a computer** on the board (open for two minutes), then on the computer add a
-   Bluetooth device named **Plant-a-seed** and type the six digits shown on the board. Not listed on Windows:
+   Bluetooth device named **Plant-a-seed XXXX** (the exact name is at the top of that page on the board) and type the six digits shown on the board. Not listed on Windows:
    Bluetooth settings, Devices, "Bluetooth devices discovery" = Advanced.
-3. `ble-test` must succeed.
+3. `ble-test` must succeed. "Hold to forget" on the board erases its key too: after using it, do step 1 again.
+
+Several boards can be set up on one computer: repeat these steps with each (each gets its own key, nothing is
+lost for the others). Whichever is powered is used. `check` lists them; `ble-forget --board NAME` removes one.
 4. Ask them to move the board to a charger, wait 20 seconds, then run `status`: `link` must be `bluetooth`.
    Ask whether the screen is alive.
 

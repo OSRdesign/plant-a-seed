@@ -1,7 +1,8 @@
 """The CYD over BLE, with the same write / readline / close as a serial port.
 
 Needs: pip install bleak, the board paired in the computer's Bluetooth settings, and host/ble_setup.py
-run once over USB. The board must prove it holds the key before anything is sent to it, and its
+run once over USB. Several boards can be set up: each has its own key, and whichever is powered is used
+(the last one used first, if several are). The board must prove it holds the key before anything is sent to it, and its
 permission answers must be signed with it.
 """
 import asyncio
@@ -22,31 +23,61 @@ def sign(key, message):
     return hmac.new(key, message.encode(), hashlib.sha256).hexdigest()[:32]
 
 
-def load_config():
+def name_of(address):
+    """The name the board advertises: the end of its address tells the boards apart."""
+    return "Plant-a-seed " + address.replace(":", "")[-4:].upper()
+
+
+def load_boards():
+    """{address: key} of the boards set up on this computer, the preferred one first."""
     try:
         data = json.loads(CONFIG.read_text())
-        return data["address"], bytes.fromhex(data["key"])
-    except (OSError, ValueError, KeyError):
-        return None
+        entries = data["boards"] if "boards" in data else [data]  # earlier versions kept a single board
+        return {e["address"].upper(): bytes.fromhex(e["key"]) for e in entries}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def save_boards(boards):
+    temporary = CONFIG.with_suffix(".tmp")
+    temporary.write_text(json.dumps({"boards": [{"address": a, "key": k.hex()} for a, k in boards.items()]}))
+    temporary.replace(CONFIG)
+
+
+def remember(address, key):
+    """Add a board, or move it to the front."""
+    boards = load_boards()
+    boards.pop(address.upper(), None)
+    save_boards({address.upper(): key, **boards})
+
+
+def forget(name):
+    """Remove the board whose name or address ends with this. Returns the names removed."""
+    wanted = name.replace(":", "").replace(" ", "").upper()
+    boards = load_boards()
+    gone = [a for a in boards if a.replace(":", "").endswith(wanted[-4:])] if len(wanted) >= 4 else []
+    save_boards({a: k for a, k in boards.items() if a not in gone})
+    return [name_of(a) for a in gone]
 
 
 class BleLink:
-    def __init__(self, address, key):
-        self.key = key
+    def __init__(self, boards):
+        self.key = self.address = None
+        self.silent = False  # reached a board that could not prove it holds the key
         self.lines = queue.Queue()
         self.alive = False
         self._buffer = b""
         self._loop = asyncio.new_event_loop()
         self._out = None
         self._ready = threading.Event()
-        threading.Thread(target=self._run, args=(address,), daemon=True).start()
-        self._ready.wait(30)
+        threading.Thread(target=self._run, args=(boards,), daemon=True).start()
+        self._ready.wait(60)
 
     # ---- the Bluetooth thread
 
-    def _run(self, address):
+    def _run(self, boards):
         try:
-            self._loop.run_until_complete(self._session(address))
+            self._loop.run_until_complete(self._find(boards))
         except Exception:
             pass
         finally:
@@ -65,12 +96,31 @@ class BleLink:
         for i in range(0, len(data), size):
             await asyncio.wait_for(client.write_gatt_char(RX, data[i:i + size], response=True), 5)
 
-    async def _session(self, address):
-        from bleak import BleakClient, BleakScanner
+    async def _find(self, boards):
+        from bleak import BleakScanner
 
-        device = await BleakScanner.find_device_by_address(address, timeout=6)
-        if not device:
-            return
+        present, preferred = {}, next(iter(boards))
+
+        def seen(device, _):
+            if device.address.upper() in boards:
+                present[device.address.upper()] = device
+            return device.address.upper() == preferred  # stop at once for it, else listen for the others
+
+        await BleakScanner.find_device_by_filter(seen, timeout=6)
+        for address, key in boards.items():
+            if address in present:
+                self.address, self.key, self._buffer, self.lines = address, key, b"", queue.Queue()
+                try:
+                    await self._session(present[address])
+                except Exception:
+                    if self._ready.is_set():
+                        raise  # the link was up: let it be reported as lost
+                if self._ready.is_set():
+                    return
+
+    async def _session(self, device):
+        from bleak import BleakClient
+
         async with BleakClient(device, timeout=15) as client:
             await client.start_notify(TX, self._received)
             nonce = secrets.token_hex(16)
@@ -81,6 +131,7 @@ class BleLink:
                 if not self.lines.empty() and self.lines.get().strip() == expected:
                     break
             else:
+                self.silent = True
                 return
             self._out = asyncio.Queue()
             self.alive = True
@@ -122,14 +173,25 @@ class BleLink:
             self._loop.call_soon_threadsafe(self._out.put_nowait, None)
 
 
-def open_ble():
-    """Return a connected, verified BleLink, or None."""
-    config = load_config()
-    if not config:
+no_proof = False  # set when the last attempt reached a board that does not hold its key
+
+
+def open_ble(only=None):
+    """Return a connected, verified BleLink to one of the boards (or to this one), or None."""
+    global no_proof
+    boards = load_boards()
+    if only:
+        boards = {a: k for a, k in boards.items() if a == only}
+    if not boards:
         return None
     try:
         import bleak  # noqa: F401
     except ImportError:
         return None
-    link = BleLink(*config)
-    return link if link.alive else None
+    link = BleLink(boards)
+    no_proof = link.silent
+    if not link.alive:
+        return None
+    if next(iter(load_boards()), None) != link.address:
+        remember(link.address, link.key)
+    return link

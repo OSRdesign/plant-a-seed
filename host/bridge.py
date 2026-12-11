@@ -17,7 +17,7 @@ from pathlib import Path
 
 import serial
 
-from blelink import BleLink
+from blelink import BleLink, name_of
 from device import find_ports, open_dongle
 from pcstats import Sampler
 from usage import Usage
@@ -395,6 +395,8 @@ class Handler(BaseHTTPRequestHandler):
             current_link = link
             kind = None if not current_link else "bluetooth" if isinstance(current_link, BleLink) else "usb"
             reply = {"link": kind, "sessions": len(sessions)}
+            if kind == "bluetooth":
+                reply["board"] = name_of(current_link.address)
         elif self.path == "/quit":
             reply = {}
             threading.Thread(target=self.server.shutdown, daemon=True).start()

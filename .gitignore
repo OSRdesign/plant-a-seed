@@ -9,3 +9,4 @@ host/stats.json
 *.bak
 host/usage.json
 host/ble.json
+host/ble.tmp

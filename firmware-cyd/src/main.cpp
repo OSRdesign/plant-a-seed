@@ -447,7 +447,7 @@ static void buildMore(lv_obj_t *v) {
   moreBle = box(v, 0, 0, W, VIEW_H, C_BG, 0);
   lv_obj_t *back = button(moreBle, 8, 6, 64, 28, C_CARD, onMore, LV_EVENT_CLICKED);
   lv_obj_center(text(back, 0, 0, &lv_font_montserrat_12, C_TEXT, LV_SYMBOL_LEFT " Back"));
-  text(moreBle, 84, 11, &lv_font_montserrat_16, C_TEXT, "Bluetooth");
+  text(moreBle, 84, 11, &lv_font_montserrat_16, C_TEXT, bleName);
   lv_obj_t *c = card(moreBle, 8, 40, 304, 108);
   bleState = text(c, 12, 10, &lv_font_montserrat_14, C_TEXT);
   bleCount = text(c, 12, 32, &lv_font_montserrat_12, C_MUTED);
@@ -473,7 +473,7 @@ static void updateBle() {
   if (passkey) snprintf(code, sizeof(code), "%03lu %03lu", (unsigned long)(passkey / 1000), (unsigned long)(passkey % 1000));
   put(blePasskey, code);
   put(bleHelp, passkey ? String("")
-               : pairingOpen() ? "On the computer: Bluetooth settings, Add device, " BLE_NAME ". " +
+               : pairingOpen() ? "On the computer: Bluetooth settings, Add device, " + String(bleName) + ". " +
                                      String((pairingUntil - millis()) / 1000) + " s left."
                                : String("A computer can only pair while you allow it here."));
 }
@@ -1159,6 +1159,7 @@ void setup() {
   input.type = LV_INDEV_TYPE_POINTER;
   input.read_cb = readTouch;
   lv_indev_drv_register(&input);
+  bleNameSet();
   buildUi();
   markTab();
 

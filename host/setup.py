@@ -13,8 +13,9 @@
     status                         how the bridge reaches the screen
     demo                           show a few states on the screen
     ask-test                       put a harmless permission question on the screen and report the answer
-    ble-key                        cyd on USB: give it the wireless key
-    ble-test                       reach the cyd over Bluetooth
+    ble-key                        cyd on USB: give it a wireless key (once per board)
+    ble-test [--board NAME]        reach a cyd over Bluetooth (default: the last one set up or used)
+    ble-forget --board NAME        remove a board's key from this computer
 
 Every command that needs the serial port stops the bridge first.
 """
@@ -99,6 +100,12 @@ def identify(port):
             "mac": mac.group(1) if mac else ""}
 
 
+def wireless_boards():
+    sys.path.insert(0, str(HOST))
+    import blelink
+    return [blelink.name_of(a) for a in blelink.load_boards()]
+
+
 def cmd_check(_):
     missing = [pip for module, pip in PACKAGES.items() if not importlib.util.find_spec(module)]
     boards = []
@@ -128,7 +135,7 @@ def cmd_check(_):
                    "points_here": folders == [str(ROOT)], "button_can_approve": BASE + "/permission" in hooks,
                    "status_line": "none" if line is None else
                                   "ours" if install.statusline_folder(line, installed) else "someone else's"},
-        "bridge": bridge_status(), "wireless_key": (HOST / "ble.json").exists(),
+        "bridge": bridge_status(), "wireless_boards": wireless_boards(),
     }, indent=2))
 
 
@@ -255,31 +262,48 @@ def cmd_ble_key(_):
     subprocess.run([sys.executable, str(HOST / "ble_setup.py")], check=True)
 
 
-def cmd_ble_test(_):
+def cmd_ble_test(a):
     stop_bridge()
     sys.path.insert(0, str(HOST))
     import blelink
-    if not blelink.load_config():
-        sys.exit("No wireless key yet: run ble-key with the board on USB.")
+    boards = list(blelink.load_boards())
+    if a.board:
+        boards = [x for x in boards if blelink.name_of(x).endswith(a.board.upper()[-4:])]
+    if not boards:
+        sys.exit("No wireless key for that board: run ble-key with it on USB.")
+    name = blelink.name_of(boards[0])
     for _ in range(3):
-        link = blelink.open_ble()
+        link = blelink.open_ble(only=boards[0])
         if link:
             link.close()
             time.sleep(2)
-            print("Bluetooth works: the board was reached and proved it holds the key.")
+            print(f"Bluetooth works: {name} was reached and proved it holds its key.")
             return
         time.sleep(2)
-    sys.exit("Could not reach it over Bluetooth. Is it paired in the computer's settings, powered and nearby?")
+    if blelink.no_proof:
+        sys.exit(f"{name} is paired and in range but does not hold its key (\"Hold to forget\" erases it): "
+                 "run ble-key with it on USB, then ble-test again. The pairing stays.")
+    sys.exit(f"Could not reach {name} over Bluetooth. Is it paired in the computer's settings, powered and nearby?")
+
+
+def cmd_ble_forget(a):
+    stop_bridge()
+    sys.path.insert(0, str(HOST))
+    import blelink
+    gone = blelink.forget(a.board)
+    print("Forgotten: " + ", ".join(gone) if gone else "No such board.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("check", "packages", "identify", "backup", "flash", "restore", "hello", "content", "connect",
-                 "bridge", "status", "demo", "ask-test", "ble-key", "ble-test"):
+                 "bridge", "status", "demo", "ask-test", "ble-key", "ble-test", "ble-forget"):
         p = sub.add_parser(name)
         if name in ("identify", "backup", "flash", "restore", "hello"):
             p.add_argument("--port", required=True)
+        if name in ("ble-test", "ble-forget"):
+            p.add_argument("--board", required=name == "ble-forget")
         if name == "flash":
             p.add_argument("--board", required=True, choices=BOARDS)
         if name == "restore":

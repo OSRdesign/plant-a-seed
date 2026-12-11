@@ -10,7 +10,6 @@
 #include <freertos/stream_buffer.h>
 #include <mbedtls/md.h>
 
-#define BLE_NAME "Plant-a-seed"
 #define BLE_SERVICE "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
 #define BLE_RX "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
 #define BLE_TX "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
@@ -23,6 +22,7 @@ static volatile uint32_t pairingUntil = 0, passkey = 0;  // passkey is non-zero 
 static volatile uint16_t bleConn = 0;
 static uint8_t bleKey[32];
 static bool bleHasKey = false;
+static char bleName[20] = "Plant-a-seed";  // plus the end of the address, to tell several boards apart
 
 static bool pairingOpen() { return pairingUntil && (int32_t)(pairingUntil - millis()) > 0; }
 
@@ -64,12 +64,21 @@ class BleRx : public NimBLECharacteristicCallbacks {
   }
 };
 
+// Before the screen is built, which shows the name.
+static void bleNameSet() {
+  uint8_t mac[6];
+  if (esp_read_mac(mac, ESP_MAC_BT) == ESP_OK) snprintf(bleName, sizeof(bleName), "Plant-a-seed %02X%02X", mac[4], mac[5]);
+}
+
 static void bleBegin() {
   bleIn = xStreamBufferCreate(4096, 1);
   bleHasKey = prefs.getBytesLength("blekey") == sizeof(bleKey) && prefs.getBytes("blekey", bleKey, sizeof(bleKey));
-  NimBLEDevice::init(BLE_NAME);
+  NimBLEDevice::init(bleName);
   NimBLEDevice::setSecurityAuth(true, true, true);
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);
+  // Send no identity key: the library gives every board the same one, and Windows then refuses to pair a second
+  // board. Our address never changes, so the computer does not need it.
+  NimBLEDevice::setSecurityInitKey(BLE_SM_PAIR_KEY_DIST_ENC);  // despite its name: the keys we send
   NimBLEServer *server = NimBLEDevice::createServer();
   server->setCallbacks(new BleServer());
   NimBLEService *service = server->createService(BLE_SERVICE);

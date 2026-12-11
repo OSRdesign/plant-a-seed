@@ -78,8 +78,12 @@ open **Garden** and hold to plant.
 
 1. With the board still plugged in, [stop the bridge](#how-it-works), then run `python host/ble_setup.py`.
 2. On the board: **More > Bluetooth > Pair a computer**.
-3. On the computer: Bluetooth settings, add **Plant-a-seed**, and type the six digits the board shows.
+3. On the computer: Bluetooth settings, add **Plant-a-seed XXXX** (its name is at the top of that page on the
+   board), and type the six digits the board shows.
 4. Power the board from a charger. A cable to the computer takes over whenever it is plugged in.
+
+**Several boards:** do the same with each. The computer keeps one key per board and uses whichever is powered
+(the one used last, if several are).
 
 The link is encrypted, and a code is only shown while you have pairing open. On top of that, step 1 gives the
 board a secret key: the computer sends nothing to a device that cannot prove it has it, and ignores unsigned
