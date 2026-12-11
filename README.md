@@ -3,6 +3,8 @@
 A tiny USB dongle that keeps you company while you work with [Claude Code](https://claude.com/claude-code),
 and holds a tree that grows with the days you spend there. [Where it comes from](SEED.md).
 
+It also runs on the **[CYD touch screen](#on-a-cyd-esp32-2432s028)**, with or without a cable.
+
 <p align="center"><img src="docs/wish.gif" alt="The gardener plants a seed and stays through the seasons"></p>
 
 ## What it does
@@ -22,15 +24,64 @@ and holds a tree that grows with the days you spend there. [Where it comes from]
 
 *The pictures of the device are drawn renders; what's on its screen is the project's own output.*
 
-## What you need
+## On a CYD (ESP32-2432S028)
 
+The "Cheap Yellow Display" has a 2.8" 320x240 touch screen, an RGB LED and Bluetooth, so it gets its own,
+larger interface. **Tested on the version with a single micro-USB port.** The two-port version usually has a
+different screen controller and has not been tried.
+
+![CYD screens](docs/cyd.png)
+
+![CYD scenes and garden](docs/cyd-scenes.png)
+
+*Screenshots from the board, with made-up data.*
+
+Everything the dongle does, plus:
+
+- **Touch.** Tap a tab or swipe. **Hold to allow**, tap to deny, or hand the question back to the computer.
+- **Sessions and subagents** listed side by side when several things are running.
+- **Plan usage** (Claude Pro or Max): session and week, with reset times. Scroll for model, context, cost and lines.
+- **Five scenes drawn live,** and the same garden in a bigger sky.
+- **A light on the back** for questions, results and warnings, with a preview of every signal under More.
+  It nags if Claude has waited two minutes for you.
+- **Brightness** setting, dimmed from 22:00 to 07:00. The BOOT button turns the picture upside down.
+- **Bluetooth,** so the board only needs power.
+
+### Set it up
+
+With the board plugged in, from this folder (an SD card is optional: it keeps a second copy of the garden):
+
+    pip install -r requirements.txt platformio
+    pio run -d firmware-cyd -t upload
+    python host/install.py --global --statusline --no-button
+
+**This replaces the board's firmware.** To be able to go back, save it first:
+`esptool.py --port PORT read_flash 0 0x400000 original.bin`.
+
+Leave out `--no-button` to let the screen allow or deny permission requests: read
+[this first](#before-you-let-the-button-approve-things). `--statusline` sends your usage figures to the screen,
+through Claude Code's status line; if you already have one, it is left alone. Then send Claude Code a prompt,
+open **Garden** and hold to plant.
+
+### Without the cable (optional)
+
+1. With the board still plugged in, [stop the bridge](#how-it-works), then run `python host/ble_setup.py`.
+2. On the board: **More > Bluetooth > Pair a computer**.
+3. On the computer: Bluetooth settings, add **Plant-a-seed**, and type the six digits the board shows.
+4. Power the board from a charger. A cable to the computer takes over whenever it is plugged in.
+
+The link is encrypted, and a code is only shown while you have pairing open. On top of that, step 1 gives the
+board a secret key: the computer sends nothing to a device that cannot prove it has it, and ignores unsigned
+permission answers. The key is also in `host/ble.json`: keep that file to yourself.
+
+## What you need (dongle)
 - An ESP32-S3 dongle with a 0.96" 160x80 ST7735 screen, a microSD slot, 16 MB flash and 8 MB PSRAM.
   Built and tested on the board documented at [ronenkr/Pocket-Dongle-S3](https://github.com/ronenkr/Pocket-Dongle-S3).
   Similar-looking dongles often use different pins: check yours first.
 - A microSD card formatted FAT32 (1 GB is plenty).
 - Python 3.8+ and Claude Code. Tested on Windows 11. macOS and Linux have not been tried.
 
-## Plant it
+## Plant it (dongle)
 
 Download this repository (**Code > Download ZIP**), unzip it somewhere permanent (Claude Code will point to it),
 open a terminal in that folder, then:
@@ -73,9 +124,10 @@ It is off unless you say yes in `plant.py` (or run `install.py` without `--no-bu
 
 ## How it works
 
-    Claude Code --hooks--> host/bridge.py (127.0.0.1 only) --USB serial--> dongle (+ SD card)
+    Claude Code --hooks, status line--> host/bridge.py (127.0.0.1 only) --USB or Bluetooth--> screen
 
-`hook.py` starts the bridge when a session starts. The bridge only talks to your own computer and the dongle.
+`hook.py` starts the bridge when a session starts. The bridge only talks to your own computer and the screen.
+It serves one screen at a time: the dongle comes first if both are plugged in.
 It holds the serial port, so stop it before flashing:
 
     curl -X POST -H "Content-Type: application/json" -d "{}" http://127.0.0.1:47653/quit
@@ -84,7 +136,8 @@ It holds the serial port, so stop it before flashing:
 
 ## Change it, or plant it elsewhere
 
-- Animations and scenes are plain drawing code in `sprites/`.
+- Animations and scenes are plain drawing code in `sprites/` (dongle) and `firmware-cyd/src/scenes.h` (CYD).
+  After changing the critter, `python sprites/make_header.py` rebuilds it for the CYD.
 - Firmware: `cd firmware`, then `pio run -t upload` ([PlatformIO](https://platformio.org)).
 - Another board: the screen pins and offsets are at the top of `firmware/src/main.cpp`, the SD pins in
   `mountSd()`, the button in `BUTTON`. Layouts assume 160x80. Ports to other hardware are welcome:
@@ -93,7 +146,8 @@ It holds the serial port, so stop it before flashing:
 ## Credits
 
 Hardware documentation: [ronenkr/Pocket-Dongle-S3](https://github.com/ronenkr/Pocket-Dongle-S3).
-Graphics library: [LovyanGFX](https://github.com/lovyan03/LovyanGFX). Built on
+Graphics: [LovyanGFX](https://github.com/lovyan03/LovyanGFX) and [LVGL](https://lvgl.io). Bluetooth:
+[NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino) and [Bleak](https://github.com/hbldh/bleak). Built on
 [Arduino-ESP32](https://github.com/espressif/arduino-esp32). Made with Claude.
 
 This is a personal project, not made or endorsed by Anthropic.

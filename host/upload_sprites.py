@@ -3,7 +3,7 @@ import sys
 import time
 from pathlib import Path
 
-from device import open_dongle
+from device import open_usb as open_dongle
 
 
 def expect(s, wanted):

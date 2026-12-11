@@ -2,6 +2,7 @@
 
 POST /event       any hook payload: updates what the dongle shows
 POST /permission  a PermissionRequest payload: waits for the button, answers the hook
+POST /statusline  the status line's session figures (usage limits, model, cost)
 POST /quit        stop the bridge
 """
 import json
@@ -15,8 +16,10 @@ from pathlib import Path
 
 import serial
 
-from device import open_dongle
+from blelink import BleLink
+from device import find_ports, open_dongle
 from pcstats import Sampler
+from usage import Usage
 
 HOST, PORT = "127.0.0.1", 47653
 ASK_SECONDS = 20          # then the question goes back to the PC
@@ -31,9 +34,16 @@ sessions = {}             # session_id -> {state, title, detail, at}
 projects = {}             # session_id -> folder name first seen (later cwds may be subfolders)
 question = None           # {id, event, answer, session}
 watching = False          # is the monitor page on screen?
+own = {}                  # session_id -> what the session itself (not its subagents) is doing
+crew = {}                 # session_id -> {agent_id: what that subagent is doing}
+MAX_ROWS = 8              # sessions and subagents listed on the CYD
+LONG_TASK = 300           # seconds of work after which finishing is worth a bigger signal
+FULL_CONTEXT = 80         # percent
+context = {}              # session_id -> context used, to signal only when it crosses the line
 visited = ""              # the last date a prompt was sent: that is what grows the garden
 ask_lock = threading.Lock()
 stats = {"done": 0, "tools": 0, "allow": 0, "deny": 0}
+usage = Usage()
 
 
 def clean(text, limit):
@@ -67,6 +77,8 @@ def send(*fields):
 def drop():
     global link
     with lock:
+        if question:  # nothing is approved over a lost link: back to the computer at once
+            question["event"].set()
         if link:
             try:
                 link.close()
@@ -88,13 +100,68 @@ def current():
     if not sessions:
         return {"state": "sleep", "title": "zzz", "detail": "waiting for Claude"}
     busy = lambda v: v["state"] not in ("idle", "sleep", "done")
-    return max(sessions.values(), key=lambda v: (busy(v), v["at"]))
+    return max(sessions.values(), key=lambda v: (v["state"] == "ask", busy(v), v["at"]))
+
+
+def rows():
+    """Each session, most urgent first, followed by its subagents: (depth, state, name, activity, seconds)."""
+    now = time.time()
+    for store in (own, crew):
+        for sid in [k for k in store if k not in sessions]:
+            del store[sid]
+    out = []
+    urgent = lambda s: (sessions[s]["state"] == "ask", sessions[s]["state"] not in ("idle", "sleep", "done"),
+                        sessions[s]["at"])
+    for sid in sorted(sessions, key=urgent, reverse=True):
+        whole, mine = sessions[sid], own.get(sid)
+        v = whole if not mine or whole["state"] in ("ask", "idle", "sleep") else mine
+        agents = crew.get(sid, {})
+        for aid in [k for k, a in agents.items() if now - a["at"] > 1800]:
+            del agents[aid]  # its end was never reported
+        out.append((0, v["state"], projects.get(sid) or "session", f'{v["title"]} {v["detail"]}'.strip(),
+                    int(now - (mine or whole).get("since", whole["at"]))))
+        out += [(1, a["state"], a["name"], f'{a["title"]} {a["detail"]}'.strip(), int(now - a["since"]))
+                for a in agents.values()]
+    return out[:MAX_ROWS]
+
+
+def send_rows():
+    """Only the CYD reads this: one field per row, its parts separated by 0x1F."""
+    send("A", *("\x1f".join((str(d), state, clean(name.replace("\n", " "), 16)[0].replace("\x1f", " "),
+                             clean(what, 30)[0].replace("\x1f", " "), str(secs)))
+                for d, state, name, what, secs in rows()))
+
+
+def track(p, event, sid):
+    """Follow subagents. Returns True when the event is only about the list."""
+    aid = p.get("agent_id")
+    if not aid:
+        return False
+    agents = crew.setdefault(sid, {})
+    if event == "SubagentStop":
+        agents.pop(aid, None)
+        return True
+    if event not in ("SubagentStart", "PreToolUse", "PostToolUse", "PostToolUseFailure"):
+        return False
+    now = time.time()
+    a = agents.setdefault(aid, {"name": str(p.get("agent_type") or "agent").split(":")[-1], "since": now,
+                                "state": "think", "title": "Thinking", "detail": ""})
+    a["at"] = now
+    if event == "PreToolUse":
+        a["state"], a["title"], a["detail"] = describe(p.get("tool_name", ""), p.get("tool_input"))
+    elif event != "SubagentStart":
+        a.update(state="think", title="Thinking", detail="")
+    if sid not in sessions:
+        sessions[sid] = {"state": "think", "title": "Working", "detail": "", "at": now}
+    return event == "SubagentStart"
 
 
 def refresh():
     v = current()
     send("S", v["state"], clean(v["title"], 13)[0], clean(v["detail"], 140)[0], len(sessions))
     send("T", stats["done"], stats["tools"], stats["allow"], stats["deny"])
+    send("U", *usage.fields(clean))  # only the CYD's screen reads this one
+    send_rows()
     now = time.localtime()
     day = time.strftime("%Y%m%d", now)
     send("G", day, now.tm_hour, int(visited == day))
@@ -145,6 +212,18 @@ def describe(tool, data):
     return "think", "Working", tool.split("__")[-1]
 
 
+def on_context(p):
+    """Signal once when a session's context passes FULL_CONTEXT (again after it has been summarised)."""
+    window = p.get("context_window")
+    used = window.get("used_percentage") if isinstance(window, dict) else None
+    if not isinstance(used, (int, float)):
+        return
+    sid = p.get("session_id", "?")
+    if used >= FULL_CONTEXT > context.get(sid, 0):
+        send("E", "context")
+    context[sid] = used
+
+
 def on_event(p):
     global visited
     event, sid = p.get("hook_event_name"), p.get("session_id", "?")
@@ -156,6 +235,9 @@ def on_event(p):
                                                                  "UserPromptSubmit", "SessionEnd"):
             send("X", question["id"])  # it was answered somewhere else
             question["event"].set()
+        if track(p, event, sid):
+            refresh()
+            return
         if event == "SessionEnd":
             sessions.pop(sid, None)
             refresh()
@@ -182,8 +264,16 @@ def on_event(p):
             new = ("ask", "Need you!", "look at the PC")
         else:
             return
-        sessions[sid] = {"state": new[0], "title": new[1], "detail": new[2], "at": time.time()}
+        now = time.time()
+        long_done = event == "Stop" and sid in own and now - own[sid]["since"] >= LONG_TASK
+        sessions[sid] = {"state": new[0], "title": new[1], "detail": new[2], "at": now}
+        if not p.get("agent_id"):
+            turn = event in ("SessionStart", "UserPromptSubmit", "Stop") or sid not in own
+            own[sid] = {"state": new[0], "title": new[1], "detail": new[2],
+                        "since": now if turn else own[sid]["since"]}
         refresh()
+        if long_done:
+            send("E", "long")  # after the status, so that it replaces the ordinary "done" signal
 
 
 def on_permission(p):
@@ -228,7 +318,8 @@ def on_permission(p):
 def serial_loop():
     """Keep the port open, read button answers, refresh the screen."""
     global link, watching
-    last = sampled = 0.0
+    last = sampled = looked = 0.0
+    known = set()
     sampler = Sampler()
     while True:
         if not link:
@@ -238,6 +329,7 @@ def serial_loop():
                 continue
             with lock:
                 link, watching = s, False
+                known = {p.device for p in find_ports()}
                 send("PAGE?")
                 refresh()
         try:
@@ -252,6 +344,15 @@ def serial_loop():
                 question["event"].set()
             if len(parts) == 2 and parts[0] == "V":
                 watching, sampled = parts[1] == "monitor", 0.0
+        # A cable plugged in while on Bluetooth takes over.
+        if isinstance(link, BleLink) and time.time() - looked > 5:
+            looked = time.time()
+            ports = {p.device for p in find_ports()}
+            if ports - known:
+                drop()
+            known = ports
+            if not link:
+                continue
         if time.time() - sampled >= 1:
             sampled = time.time()
             try:
@@ -282,6 +383,12 @@ class Handler(BaseHTTPRequestHandler):
             reply = on_permission(payload)
         elif self.path == "/event":
             on_event(payload)
+            reply = {}
+        elif self.path == "/statusline":
+            with lock:
+                usage.update(payload)
+                send("U", *usage.fields(clean))
+                on_context(payload)
             reply = {}
         elif self.path == "/quit":
             reply = {}

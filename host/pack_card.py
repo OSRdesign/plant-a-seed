@@ -3,13 +3,14 @@ import sys
 import time
 from pathlib import Path
 
-from device import open_dongle
+from device import open_usb as open_dongle
 from upload_sprites import put
 
 ROOT = Path(__file__).resolve().parent.parent
 TOP = ("README.md", "SEED.md", "LETTER.md", "LICENSE", "plant.py", "requirements.txt")
 FOLDERS = {"host": "*.py", "sprites": "*.py", "tools": "*.py", "release": "*.bin",
-           "firmware": "*.[ip][ny]*", "firmware/src": "*.*", "docs": "*.[pg][ni][gf]", "docs/screens": "*.png"}
+           "firmware": "*.[ip][ny]*", "firmware/src": "*.*", "docs": "*.[pg][ni][gf]", "docs/screens": "*.png",
+           "firmware-cyd": "*.ini", "firmware-cyd/include": "*.h", "firmware-cyd/src": "*.*"}
 
 
 def kit_files():

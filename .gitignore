@@ -6,3 +6,5 @@ __pycache__/
 sprites/out/
 host/stats.json
 *.bak
+host/usage.json
+host/ble.json

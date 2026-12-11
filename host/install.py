@@ -4,6 +4,7 @@
     python host/install.py --global     every project
     python host/install.py --remove     (combine with --global if installed that way)
     add --no-button to show status only, never answer permission requests
+    add --statusline to also send usage limits to the screen (kept if you have your own status line)
 """
 import json
 import shutil
@@ -45,11 +46,26 @@ def main():
         event = {"type": "http", "url": BASE + "/event", "timeout": 3}
         for name in ("SessionStart", "UserPromptSubmit"):
             hooks.setdefault(name, []).append({"hooks": [command]})
-        for name in ("PreToolUse", "PostToolUse", "PostToolUseFailure", "Notification", "Stop", "SessionEnd"):
+        for name in ("PreToolUse", "PostToolUse", "PostToolUseFailure", "Notification", "Stop", "SessionEnd",
+                     "SubagentStart", "SubagentStop"):
             hooks.setdefault(name, []).append({"hooks": [event]})
         if "--no-button" not in sys.argv:
             ask = {"type": "http", "url": BASE + "/permission", "timeout": 30}
             hooks.setdefault("PermissionRequest", []).append({"hooks": [ask]})
+
+    script = str(HERE / "statusline.py").replace("\\", "/")
+    current = settings.get("statusLine")
+    mine = current is not None and script in json.dumps(current)
+    if "--remove" in sys.argv:
+        if mine:
+            del settings["statusLine"]
+    elif "--statusline" in sys.argv or mine:
+        if current is None or mine:
+            python = sys.executable.replace("\\", "/")
+            exe = f'"{python}"' if " " in python else python  # unquoted also runs in PowerShell
+            settings["statusLine"] = {"type": "command", "command": f'{exe} "{script}"'}
+        else:
+            print("You already have a status line: left as it is, so usage limits will not reach the screen.")
 
     if hooks:
         settings["hooks"] = hooks
