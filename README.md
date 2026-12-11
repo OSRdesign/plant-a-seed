@@ -143,6 +143,15 @@ It holds the serial port, so stop it before flashing:
   `mountSd()`, the button in `BUTTON`. Layouts assume 160x80. Ports to other hardware are welcome:
   every one is another place for a seed.
 
+## License
+
+**Use it, change it, share it, enjoy it. Don't turn it into a business.**
+
+[MIT with the Commons Clause](LICENSE): free for everyone, including at work, but you may not sell it, nor a
+product or paid service whose value comes substantially from it (boards sold with it loaded, for instance).
+That makes it source-available rather than open source in the strict sense. The libraries it is built on keep
+their own licenses. Versions published before this change were released under plain MIT.
+
 ## Credits
 
 Hardware documentation: [ronenkr/Pocket-Dongle-S3](https://github.com/ronenkr/Pocket-Dongle-S3).
