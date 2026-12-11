@@ -59,7 +59,7 @@ Everything the dongle does, plus:
   unplugging.
 - **A light on the back** for questions, results and warnings, with a preview of every signal under More.
   It nags if Claude has waited two minutes for you.
-- **Brightness** setting, dimmed from 22:00 to 07:00. The BOOT button turns the picture upside down.
+- **Brightness** setting, dimmed from 22:00 to 07:00. The BOOT button turns the picture upside down, and so does the **Upside down** switch at the bottom of More (for a board in a case).
 - **A brake.** While Claude works, hold **Hold to stop**: it is stopped at its next step, and the command it was
   about to run is refused. A command already running finishes first. It stops every session that is working.
 - **A forecast.** If at the present pace you would reach the 5-hour limit before it resets, Stats says when, and

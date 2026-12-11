@@ -450,6 +450,7 @@ static void showScene(int next) {
 
 static void showMore(int next) {
   if (next == MORE_SCENES && more != MORE_SCENES) showScene(saverChoice >= 0 ? saverChoice : 0);
+  if (next == MORE_MENU && more != MORE_MENU) lv_obj_scroll_to_y(moreMenu, 0, LV_ANIM_OFF);
   more = next;
   directDirty = true;
   show(views[PG_SAVER], page == PG_SAVER && more != MORE_SCENES);
@@ -499,6 +500,20 @@ static void onLedSwitch(lv_event_t *) {
 }
 static void onLedDemo(lv_event_t *) { ledDemoAt = ledDemoAt ? 0 : millis(); }
 
+// The picture the right way up, or upside down for a board in a case. (Also the BOOT button's job.)
+static lv_obj_t *flipSwitch;
+static void applyRotation(uint8_t next) {
+  rotation = next;
+  prefs.putUChar("rot", rotation);
+  lcd.setRotation(rotation);
+  lv_obj_invalidate(lv_scr_act());
+  directDirty = true;
+  if (!flipSwitch) return;
+  if (rotation == 3) lv_obj_add_state(flipSwitch, LV_STATE_CHECKED);
+  else lv_obj_clear_state(flipSwitch, LV_STATE_CHECKED);
+}
+static void onFlip(lv_event_t *) { applyRotation(lv_obj_has_state(flipSwitch, LV_STATE_CHECKED) ? 3 : 1); }
+
 static lv_obj_t *levelButton[3], *levelName[3];
 static void markLevel() {
   for (int i = 0; i < 3; i++) {
@@ -514,6 +529,12 @@ static void onLevel(lv_event_t *e) {
 
 static void buildMore(lv_obj_t *v) {
   moreMenu = box(v, 0, 0, W, VIEW_H, C_BG, 0);
+  // More than fits: the menu scrolls, like Stats.
+  lv_obj_add_flag(moreMenu, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
+  lv_obj_set_scroll_dir(moreMenu, LV_DIR_VER);
+  lv_obj_set_style_width(moreMenu, 3, LV_PART_SCROLLBAR);
+  lv_obj_set_style_bg_color(moreMenu, C_MUTED, LV_PART_SCROLLBAR);
+  lv_obj_set_style_bg_opa(moreMenu, LV_OPA_50, LV_PART_SCROLLBAR);
   entry(moreMenu, 5, "Screensaver", "All scenes, one of them, or zen", MORE_SCENES);
   entry(moreMenu, 55, "Bluetooth", "Pair or forget a computer", MORE_BLE);
   lv_obj_t *light = card(moreMenu, 8, 105, 304, 46);
@@ -543,6 +564,19 @@ static void buildMore(lv_obj_t *v) {
     lv_obj_center(levelName[i]);
   }
   markLevel();
+
+  lv_obj_t *flip = card(moreMenu, 8, 205, 304, 46);
+  text(flip, 14, 6, &lv_font_montserrat_16, C_TEXT, "Upside down");
+  text(flip, 14, 27, &lv_font_montserrat_12, C_MUTED, "Turn the picture around");
+  box(moreMenu, 0, 255, 1, 6, C_BG, 0);  // a little room under the last row
+  flipSwitch = lv_switch_create(flip);
+  lv_obj_set_size(flipSwitch, 56, 30);
+  lv_obj_align(flipSwitch, LV_ALIGN_RIGHT_MID, -12, 0);
+  lv_obj_set_ext_click_area(flipSwitch, 10);
+  lv_obj_set_style_bg_color(flipSwitch, C_TRACK, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(flipSwitch, C_CLAY, LV_PART_INDICATOR | LV_STATE_CHECKED);
+  if (rotation == 3) lv_obj_add_state(flipSwitch, LV_STATE_CHECKED);
+  lv_obj_add_event_cb(flipSwitch, onFlip, LV_EVENT_VALUE_CHANGED, NULL);
 
   moreBle = box(v, 0, 0, W, VIEW_H, C_BG, 0);
   lv_obj_t *back = button(moreBle, 8, 6, 64, 28, C_CARD, onMore, LV_EVENT_CLICKED);
@@ -1276,7 +1310,7 @@ static void handleLine(const String &line, bool wireless) {
   if (!heardAt && p[0] != "?" && p[0] != "AUTH") ledFire(wireless ? EV_BLE : EV_USB);
   if (p[0] != "?" && p[0] != "AUTH") heardAt = millis();
   // Files, screenshots and the key are for the cable only.
-  if (wireless && (p[0] == "KEY" || p[0] == "PUT" || p[0] == "SHOT" || p[0] == "PEEK" || p[0] == "SCENE" || p[0] == "LETTER" || p[0] == "LAPSE" || p[0] == "PLAY" || p[0] == "ZEN" || p[0] == "ZSHOW"))
+  if (wireless && (p[0] == "KEY" || p[0] == "PUT" || p[0] == "SHOT" || p[0] == "PEEK" || p[0] == "SCENE" || p[0] == "LETTER" || p[0] == "LAPSE" || p[0] == "PLAY" || p[0] == "ZEN" || p[0] == "ZSHOW" || p[0] == "ROT"))
     return;
   if (p[0] == "AUTH" && n >= 2) {
     if (wireless && bleHasKey) bleSend("AUTH\t" + sign("A|" + p[1]));
@@ -1437,6 +1471,11 @@ static void handleLine(const String &line, bool wireless) {
     sceneNow = ZEN;
     if (zenReady()) Serial.printf("ZEN phase=%d rocks=%d/%d stroke=%d/%d heap=%u\n", (int)zen.phase, zen.placed,
                                   zen.rockCount, zen.stroke, zen.strokeCount, (unsigned)ESP.getFreeHeap());
+  } else if (p[0] == "MENU" && n >= 2) {  // scroll the More menu (for screenshots)
+    lv_obj_scroll_to_y(moreMenu, p[1].toInt(), LV_ANIM_OFF);
+  } else if (p[0] == "ROT" && n >= 2) {  // for tests
+    applyRotation(p[1].toInt() == 3 ? 3 : 1);
+    Serial.printf("ROT %d\n", rotation);
   } else if (p[0] == "LETTER") {
     Serial.print(LETTER);
   } else if (p[0] == "PAGE?") {
@@ -1525,13 +1564,7 @@ static void handleBoot() {
   if (down != last && millis() - changed > 50) {
     last = down;
     changed = millis();
-    if (!down) {
-      rotation = rotation == 1 ? 3 : 1;
-      prefs.putUChar("rot", rotation);
-      lcd.setRotation(rotation);
-      lv_obj_invalidate(lv_scr_act());
-      directDirty = true;
-    }
+    if (!down) applyRotation(rotation == 1 ? 3 : 1);
   }
 }
 
