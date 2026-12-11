@@ -53,6 +53,11 @@ static struct {
   uint32_t at = 0;
 } usage;
 
+// When the session limit is reached at the present pace, if before it resets.
+static String fullAt;
+static int fullIn = -1;  // minutes
+static const int WARN_WITHIN = 30;
+
 static struct {
   bool active = false, allowable = false;
   String id;
@@ -154,13 +159,41 @@ static uint32_t flashUntil = 0, allowHeld = 0;
 
 static void onTab(lv_event_t *e) { setPage((int)(intptr_t)lv_event_get_user_data(e)); }
 
+// The brake: hold, and the computer stops Claude at its next step.
+static const uint32_t BRAKE_HOLD = 800;
+static lv_obj_t *brakeBtn, *brakeFill, *brakeLabel;
+static uint32_t brakeHeld = 0;
+static bool brakePulled = false;
+
+static void onBrake(lv_event_t *e) {
+  lv_event_code_t code = lv_event_get_code(e);
+  if (brakePulled) return;
+  if (code == LV_EVENT_PRESSED) {
+    brakeHeld = millis();
+  } else if (code == LV_EVENT_PRESSING && brakeHeld) {
+    uint32_t held = millis() - brakeHeld;
+    lv_obj_set_width(brakeFill, min<uint32_t>(104, held * 104 / BRAKE_HOLD));
+    if (held >= BRAKE_HOLD) {
+      brakeHeld = 0;
+      brakePulled = true;
+      lv_obj_set_width(brakeFill, 104);
+      put(brakeLabel, "Stopping...");
+      tell("B");
+      ledFire(EV_DENY);
+    }
+  } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+    brakeHeld = 0;
+    lv_obj_set_width(brakeFill, 0);
+  }
+}
+
 static void buildStatus(lv_obj_t *v) {
   lv_obj_t *c = card(v, 8, 8, 120, 188);
   critter = lv_canvas_create(c);
   lv_canvas_set_buffer(critter, critterBuf, 96, 96, LV_IMG_CF_TRUE_COLOR);
   lv_obj_set_pos(critter, 12, 40);
   lv_canvas_fill_bg(critter, C_CARD, LV_OPA_COVER);
-  stTime = text(c, 0, 164, &lv_font_montserrat_12, C_MUTED);
+  stTime = text(c, 0, 14, &lv_font_montserrat_12, C_MUTED);
   lv_obj_set_width(stTime, 120);
   lv_obj_set_style_text_align(stTime, LV_TEXT_ALIGN_CENTER, 0);
 
@@ -191,6 +224,15 @@ static void buildStatus(lv_obj_t *v) {
     show(rowBox[i], false);
   }
   show(stList, false);
+  brakeBtn = box(c, 8, 140, 104, 40, lv_color_hex(0x3A1F25), 12);
+  lv_obj_add_flag(brakeBtn, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(brakeBtn, LV_OBJ_FLAG_PRESS_LOCK);
+  lv_obj_add_event_cb(brakeBtn, onBrake, LV_EVENT_ALL, NULL);
+  lv_obj_set_style_clip_corner(brakeBtn, true, 0);
+  brakeFill = box(brakeBtn, 0, 0, 0, 40, lv_color_hex(0x6A2A36), 0);
+  brakeLabel = text(brakeBtn, 0, 0, &lv_font_montserrat_12, C_RED, "Hold to stop");
+  lv_obj_center(brakeLabel);
+  show(brakeBtn, false);
   stActivity = box(v, 0, VIEW_H - 3, 60, 3, C_CLAY, 1);
 }
 
@@ -622,6 +664,21 @@ static void updateStatus() {
   put(stTime, t);
   put(stSessions, sessions == 1 ? String("1 session") : String(sessions) + " sessions");
   for (int i = 0; i < 6; i++) show(stDots[i], i < sessions);
+  bool stoppable = busy() && state != "ask";
+  show(brakeBtn, stoppable);
+  int running = 0;  // sessions at work: the brake stops all of them, and should say so
+  for (int r = 0; r < rowCount; r++)
+    if (lv_obj_get_x(rowBox[r]) == 0 && !quiet(rowInfo[r].state) && rowInfo[r].state != "done") running++;
+  if (!brakePulled) {
+    put(brakeLabel, running > 1 ? "Hold: stop all" : "Hold to stop");
+    lv_obj_center(brakeLabel);
+  }
+  if (!stoppable && (brakePulled || brakeHeld)) {
+    brakePulled = false;
+    brakeHeld = 0;
+    lv_obj_set_width(brakeFill, 0);
+    put(brakeLabel, "Hold to stop");
+  }
   show(stActivity, busy());
   if (busy()) {
     lv_obj_set_x(stActivity, (int)(millis() / 5 % (W + 60)) - 60);
@@ -675,9 +732,13 @@ static void updateStats() {
   long since = usage.at ? (millis() - usage.at) / 1000 : 0;
   long left = usage.sSecs >= 0 ? usage.sSecs - since : -1;
   setWindow(sPct, sBar, left == 0 || (usage.sSecs >= 0 && left < 0) ? -1 : usage.sPct);
-  put(sReset, usage.sPct < 0 || left <= 0 ? String("Waiting for Claude Code") : "Resets in " + duration(left));
+  bool forecast = fullIn >= 0 && usage.sPct >= 0 && left > 0;
+  put(sReset, usage.sPct < 0 || left <= 0 ? String("Waiting for Claude Code")
+              : forecast ? "Full at " + fullAt + "  -  resets in " + duration(left)
+                         : "Resets in " + duration(left));
+  lv_obj_set_style_text_color(sReset, forecast ? C_YELLOW : C_MUTED, 0);
   long age = usage.age >= 0 ? usage.age + since : -1;
-  put(sAge, age < 90 ? String("") : "as of " + duration(age) + " ago");
+  put(sAge, age < 90 || forecast ? String("") : "as of " + duration(age) + " ago");
   lv_obj_align(sAge, LV_ALIGN_BOTTOM_RIGHT, -12, -7);
   setWindow(wPct, wBar, usage.wPct);
   put(wReset, usage.wPct < 0 ? String("Waiting for Claude Code") : "Resets " + usage.week);
@@ -1015,6 +1076,14 @@ static void handleLine(const String &line, bool wireless) {
     usage.removed = p[10].toInt();
     usage.minutes = p[11].toInt();
     usage.at = millis();
+  } else if (p[0] == "F" && n >= 3) {
+    static uint32_t warnedAt = 0;
+    fullAt = p[1];
+    fullIn = p[2].toInt();
+    if (fullIn >= 0 && fullIn <= WARN_WITHIN && (!warnedAt || millis() - warnedAt > 1800000UL)) {
+      warnedAt = millis() | 1;
+      ledFire(EV_VERY_HIGH);
+    }
   } else if (p[0] == "G" && n >= 4) {
     gardenDate(p[1].toInt(), p[2].toInt(), p[3] == "1");
   } else if (p[0] == "PEEK" && n >= 6) {  // a pretend garden: saves nothing
@@ -1199,6 +1268,7 @@ void loop() {
     title = "zzz";
     detail = "No computer connected";
     sessions = rowCount = 0;
+    fullIn = -1;
     stateSince = quietSince = now;
   }
   // A pairing code must be seen: bring the Bluetooth screen up.

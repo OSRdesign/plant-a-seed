@@ -1,6 +1,6 @@
 """Background bridge between Claude Code hooks (HTTP on localhost) and the dongle (serial).
 
-POST /event       any hook payload: updates what the dongle shows
+POST /event       any hook payload: updates what the dongle shows, and stops Claude if the brake was pulled
 POST /permission  a PermissionRequest payload: waits for the button, answers the hook
 POST /statusline  the status line's session figures (usage limits, model, cost)
 POST /status      how the screen is reached: usb, bluetooth or not at all
@@ -37,6 +37,9 @@ question = None           # {id, event, answer, session}
 watching = False          # is the monitor page on screen?
 own = {}                  # session_id -> what the session itself (not its subagents) is doing
 crew = {}                 # session_id -> {agent_id: what that subagent is doing}
+BRAKE_SECONDS = 600       # a pulled brake lets go after this, or at your next prompt
+braked = {}               # session_id -> when the brake was pulled on the screen
+STOPPED = "Stopped by the user with the brake on the companion screen."
 MAX_ROWS = 8              # sessions and subagents listed on the CYD
 LONG_TASK = 300           # seconds of work after which finishing is worth a bigger signal
 FULL_CONTEXT = 80         # percent
@@ -157,11 +160,48 @@ def track(p, event, sid):
     return event == "SubagentStart"
 
 
+def working(sid):
+    return sessions[sid]["state"] not in ("idle", "sleep", "done") or bool(crew.get(sid))
+
+
+def pull_brake():
+    """Stop everything that is working now: each session is stopped at its next step."""
+    for sid in sessions:
+        if working(sid):
+            braked[sid] = time.time()
+    refresh()
+
+
+def brake(p, event, sid):
+    """The hook answer that stops this session, or None. A subagent's stop ends only that subagent, so the brake
+    stays on until the session itself has been stopped (or you send a new prompt)."""
+    if event in ("UserPromptSubmit", "SessionStart", "SessionEnd") or time.time() - braked.get(sid, 0) > BRAKE_SECONDS:
+        braked.pop(sid, None)
+        return None
+    if event not in ("PreToolUse", "PostToolUse", "PostToolUseFailure") or (p.get("agent_id") and event != "PreToolUse"):
+        return None
+    reply = {"continue": False, "stopReason": STOPPED}
+    if event == "PreToolUse":  # stopping alone would let this call run
+        reply["hookSpecificOutput"] = {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                       "permissionDecisionReason": STOPPED}
+    if p.get("agent_id"):
+        crew.get(sid, {}).pop(p["agent_id"], None)
+    else:
+        sessions[sid] = {"state": "idle", "title": "Stopped", "detail": "from the screen", "at": time.time()}
+        own.pop(sid, None)
+        crew.pop(sid, None)
+    return reply
+
+
 def refresh():
     v = current()
-    send("S", v["state"], clean(v["title"], 13)[0], clean(v["detail"], 140)[0], len(sessions))
+    title, detail = v["title"], v["detail"]
+    if any(s is v and sid in braked and working(sid) for sid, s in sessions.items()):
+        title, detail = "Stopping", "at the next step"
+    send("S", v["state"], clean(title, 13)[0], clean(detail, 140)[0], len(sessions))
     send("T", stats["done"], stats["tools"], stats["allow"], stats["deny"])
-    send("U", *usage.fields(clean))  # only the CYD's screen reads this one
+    send("U", *usage.fields(clean))  # only the CYD's screen reads this one, and the next
+    send("F", *usage.forecast_fields())
     send_rows()
     now = time.localtime()
     day = time.strftime("%Y%m%d", now)
@@ -236,6 +276,10 @@ def on_event(p):
                                                                  "UserPromptSubmit", "SessionEnd"):
             send("X", question["id"])  # it was answered somewhere else
             question["event"].set()
+        stop = brake(p, event, sid)
+        if stop:
+            refresh()
+            return stop
         if track(p, event, sid):
             refresh()
             return
@@ -281,6 +325,9 @@ def on_permission(p):
     """Return the hook's JSON answer, or {} to let the normal dialog appear."""
     global question
     tool, data = p.get("tool_name", ""), p.get("tool_input") or {}
+    if p.get("session_id", "?") in braked:
+        return {"hookSpecificOutput": {"hookEventName": "PermissionRequest",
+                                       "decision": {"behavior": "deny", "message": STOPPED}}}
     if tool in NEVER_ASK or not link or not ask_lock.acquire(blocking=False):
         return {}
     try:
@@ -343,6 +390,8 @@ def serial_loop():
             if len(parts) == 3 and parts[0] == "D" and question and parts[1] == question["id"]:
                 question["answer"] = parts[2]
                 question["event"].set()
+            if parts == ["B"]:
+                pull_brake()
             if len(parts) == 2 and parts[0] == "V":
                 watching, sampled = parts[1] == "monitor", 0.0
         # A cable plugged in while on Bluetooth takes over.
@@ -383,12 +432,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/permission":
             reply = on_permission(payload)
         elif self.path == "/event":
-            on_event(payload)
-            reply = {}
+            reply = on_event(payload) or {}
         elif self.path == "/statusline":
             with lock:
                 usage.update(payload)
                 send("U", *usage.fields(clean))
+                send("F", *usage.forecast_fields())
                 on_context(payload)
             reply = {}
         elif self.path == "/status":

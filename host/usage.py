@@ -1,10 +1,14 @@
-"""Remember the latest usage figures from the status line and turn them into the screen's U message."""
+"""Remember the latest usage figures from the status line, turn them into the screen's U message, and
+forecast when the session limit will be reached at the present pace."""
 import json
 import time
 from pathlib import Path
 
 FILE = Path(__file__).parent / "usage.json"
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+PACE_OVER = 1800     # the pace is measured over the last half hour
+PACE_NEEDS = 600     # and needs at least ten minutes of figures
+PACE_POINTS = 2      # and a rise of at least two percent
 
 
 def number(value, default=-1):
@@ -32,6 +36,7 @@ class Usage:
             window = section(limits, key)
             if number(window.get("used_percentage")) >= 0:
                 self.data[key] = {"pct": window["used_percentage"], "resets": number(window.get("resets_at")), "at": now}
+        self.record(now)
         cost = section(payload, "cost")
         self.data["session"] = {
             "model": str(section(payload, "model").get("display_name") or ""),
@@ -45,6 +50,45 @@ class Usage:
             self.path.write_text(json.dumps(self.data))
         except OSError:
             pass
+
+    def record(self, now):
+        """Keep how the session percentage moved, for as long as the current window lasts."""
+        w = self.data.get("five_hour")
+        if not w or w["at"] != now:
+            return
+        history = self.data.get("history", [])
+        if history and (history[-1][2] != w["resets"] or w["pct"] < history[-1][1]):
+            history = []  # a new window
+        if not history or now - history[-1][0] >= 60 or w["pct"] != history[-1][1]:
+            history.append([now, w["pct"], w["resets"]])
+        # one figure older than the half hour is kept: it says where the half hour started
+        while len(history) > 2 and history[1][0] <= now - PACE_OVER:
+            history.pop(0)
+        self.data["history"] = history
+
+    def forecast(self, now=None):
+        """When 100% would be reached, if that is before the window resets. Otherwise None."""
+        now = now or time.time()
+        w, history = self.data.get("five_hour"), self.data.get("history")
+        if not w or not history or w["resets"] <= now or history[-1][2] != w["resets"] or w["pct"] >= 100:
+            return None
+        since = now - PACE_OVER
+        earlier = [h for h in history if h[0] <= since]
+        start, base = (since, earlier[-1][1]) if earlier else (history[0][0], history[0][1])
+        rise = w["pct"] - base  # measured up to now, so a pause slows the pace by itself
+        if now - start < PACE_NEEDS or rise < PACE_POINTS:
+            return None
+        full = now + (100 - w["pct"]) * (now - start) / rise
+        return full if full < w["resets"] else None
+
+    def forecast_fields(self, now=None):
+        """The fields after "F": clock time the limit is reached and minutes until then, or empty and -1."""
+        now = now or time.time()
+        full = self.forecast(now)
+        if full is None:
+            return "", -1
+        t = time.localtime(full)
+        return f"{t.tm_hour:02}:{t.tm_min:02}", int((full - now) // 60)
 
     def fields(self, clean, now=None):
         """The fields after "U". A window whose reset time has passed is unknown again."""
