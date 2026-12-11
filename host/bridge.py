@@ -21,6 +21,7 @@ from blelink import BleLink, name_of
 from device import find_ports, open_dongle
 from notes import Jar
 from pcstats import Sampler
+from ribbon import Ribbon
 from usage import Usage
 
 HOST, PORT = "127.0.0.1", 47653
@@ -50,6 +51,7 @@ ask_lock = threading.Lock()
 stats = {"done": 0, "tools": 0, "allow": 0, "deny": 0}
 usage = Usage()
 jar = Jar()
+ribbon = Ribbon()
 
 
 def clean(text, limit):
@@ -205,6 +207,7 @@ def refresh():
     send("U", *usage.fields(clean))  # only the CYD's screen reads this one, and the next
     send("F", *usage.forecast_fields())
     send("J", *jar.head())  # the screen asks with J? when it lacks the newest note
+    send("R", *ribbon.fields())
     send_rows()
     now = time.localtime()
     day = time.strftime("%Y%m%d", now)
@@ -367,6 +370,29 @@ def on_permission(p):
         ask_lock.release()
 
 
+def doing():
+    """What this moment is, for the day's strip: "wait" (for you), "work" or None."""
+    current()  # ages the sessions: a finished one stops waiting for you after ten minutes
+    real = [v for sid, v in sessions.items() if sid != "demo"]
+    if (question and question["session"] != "demo") or any(v["state"] == "ask" for v in real):
+        return "wait"
+    if any(v["state"] not in ("idle", "sleep", "done") for v in real):
+        return "work"
+    if any(v["state"] == "done" or v["title"] == "Ready" for v in real):
+        return "wait"
+    return None
+
+
+def ribbon_loop():
+    last = time.time()
+    while True:
+        time.sleep(2)
+        now = time.time()
+        with lock:
+            ribbon.add(doing(), min(now - last, 5), now)  # a computer that slept did not work all that time
+        last = now
+
+
 def serial_loop():
     """Keep the port open, read button answers, refresh the screen."""
     global link, watching
@@ -485,6 +511,7 @@ def main():
     except OSError:
         return  # already running
     threading.Thread(target=serial_loop, daemon=True).start()
+    threading.Thread(target=ribbon_loop, daemon=True).start()
     server.serve_forever()
     save_stats()
     drop()

@@ -5,6 +5,7 @@
 //   A row...                    sessions and subagents, each depth/state/name/activity/seconds split by 0x1F
 //   E long|context              a moment worth a signal
 //   J count newest | N i count newest label text    Claude's notes; the screen asks for them with "J?"
+//   R workMin waitMin strip slot    today: one of . w y for each ten minutes
 //   AUTH nonce | KEY hex        wireless proof and (USB only) wireless key, see ble.h
 //   SHOT / PEEK answer with run-length encoded rectangles ("R x y w h", then count:colour pairs for each row)
 #include <Arduino.h>
@@ -302,6 +303,45 @@ static void window(lv_obj_t *v, int y, const char *name, lv_obj_t **pct, lv_obj_
   *reset = text(c, 12, 50, &lv_font_montserrat_12, C_MUTED, "Waiting for Claude Code");
 }
 
+// Today as a strip, ten minutes to every two pixels: Claude working, waiting for you, or neither.
+static const int SLOTS = 144;
+static String dayStrip;
+static int daySlot = -1;
+static lv_obj_t *ribbon, *workedLabel, *waitedLabel;
+
+static void drawRibbon(lv_event_t *e) {
+  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+  lv_area_t a;
+  lv_obj_get_coords(lv_event_get_target(e), &a);
+  lv_draw_rect_dsc_t paint;
+  lv_draw_rect_dsc_init(&paint);
+  auto fill = [&](int from, int to, lv_color_t colour) {
+    lv_area_t r = {(lv_coord_t)(a.x1 + from), a.y1, (lv_coord_t)(a.x1 + to - 1), a.y2};
+    paint.bg_color = colour;
+    lv_draw_rect(ctx, &paint, &r);
+  };
+  for (int i = 0, j; i < (int)dayStrip.length() && i < SLOTS; i = j) {
+    for (j = i + 1; j < (int)dayStrip.length() && j < SLOTS && dayStrip[j] == dayStrip[i]; j++) {}
+    if (dayStrip[i] != '.') fill(i * 2, j * 2, dayStrip[i] == 'w' ? C_CLAY : C_YELLOW);
+  }
+  for (int hour = 6; hour < 24; hour += 6) fill(hour * 12, hour * 12 + 1, C_MUTED);
+  if (daySlot >= 0) fill(daySlot * 2, daySlot * 2 + 2, C_TEXT);  // now
+}
+
+static void buildToday(lv_obj_t *v) {
+  lv_obj_t *c = card(v, 8, 208, 304, 92);
+  text(c, 12, 8, &lv_font_montserrat_12, C_MUTED, "Today");
+  ribbon = box(c, 8, 28, SLOTS * 2, 22, C_TRACK, 0);
+  lv_obj_add_event_cb(ribbon, drawRibbon, LV_EVENT_DRAW_MAIN_END, NULL);
+  const char *hours[] = {"6h", "12h", "18h"};
+  for (int i = 0; i < 3; i++) text(c, 8 + (i + 1) * 72 - (i ? 9 : 6), 52, &lv_font_montserrat_10, C_MUTED, hours[i]);
+  workedLabel = text(c, 12, 70, &lv_font_montserrat_12, C_CLAY, "Claude --");
+  waitedLabel = text(c, 0, 0, &lv_font_montserrat_12, C_YELLOW, "Your turn --");
+  lv_obj_align(waitedLabel, LV_ALIGN_TOP_RIGHT, -12, 70);
+}
+
+static String duration(long secs);
+
 static void buildStats(lv_obj_t *v) {
   lv_obj_add_flag(v, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
   lv_obj_set_scroll_dir(v, LV_DIR_VER);
@@ -322,7 +362,8 @@ static void buildStats(lv_obj_t *v) {
     lv_obj_set_width(tile[i], 73);
     lv_obj_set_style_text_align(tile[i], LV_TEXT_ALIGN_CENTER, 0);
   }
-  lv_obj_t *c = card(v, 8, 208, 304, 132);
+  buildToday(v);
+  lv_obj_t *c = card(v, 8, 308, 304, 132);
   text(c, 12, 10, &lv_font_montserrat_12, C_MUTED, "Latest terminal session");
   modelLabel = text(c, 12, 28, &lv_font_montserrat_16, C_TEXT, "--");
   text(c, 12, 56, &lv_font_montserrat_12, C_MUTED, "Context used");
@@ -332,7 +373,7 @@ static void buildStats(lv_obj_t *v) {
   costLabel = text(c, 12, 90, &lv_font_montserrat_12, C_TEXT);
   timeLabel = text(c, 160, 90, &lv_font_montserrat_12, C_TEXT);
   linesLabel = text(c, 12, 109, &lv_font_montserrat_12, C_TEXT);
-  box(v, 0, 340, 1, 8, C_BG, 0);  // a little room under the last card
+  box(v, 0, 440, 1, 8, C_BG, 0);  // a little room under the last card
 }
 
 static void onDeny(lv_event_t *) {
@@ -1184,6 +1225,18 @@ static void handleLine(const String &line, bool wireless) {
   } else if (p[0] == "JAR") {  // open the reader (for screenshots)
     setPage(PG_GARDEN);
     openJar(true);
+  } else if (p[0] == "R" && n >= 5) {
+    int slot = p[4].toInt();
+    if (p[3] != dayStrip || slot != daySlot) {
+      dayStrip = p[3];
+      daySlot = slot;
+      lv_obj_invalidate(ribbon);
+    }
+    put(workedLabel, "Claude " + duration(p[1].toInt() * 60L));
+    put(waitedLabel, "Your turn " + duration(p[2].toInt() * 60L));
+    lv_obj_align(waitedLabel, LV_ALIGN_TOP_RIGHT, -12, 70);
+  } else if (p[0] == "SCROLL" && n >= 2) {  // move the Stats page (for screenshots)
+    lv_obj_scroll_to_y(views[PG_STATS], p[1].toInt(), LV_ANIM_OFF);
   } else if (p[0] == "G" && n >= 4) {
     gardenDate(p[1].toInt(), p[2].toInt(), p[3] == "1");
   } else if (p[0] == "PEEK" && n >= 6) {  // a pretend garden: saves nothing
