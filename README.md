@@ -62,6 +62,8 @@ Everything the dongle does, plus:
   the light warns you half an hour ahead. (Needs the status line, see the setup.)
 - **Your day as a ribbon.** Under the tiles in Stats, today from midnight to midnight: orange while Claude worked,
   yellow while it was your turn (a question, or a finished task you had not answered, for up to ten minutes).
+- **A time-lapse of your garden.** From its second day, tap the **Day** label: a few seconds from seed to today,
+  through the seasons it has seen. Tap again to stop.
 - **While you were away.** After a quarter of an hour without keyboard or mouse, your first touch shows what
   happened: tasks finished, who needs you, how far the session limit moved. (Outside Windows: without a prompt.)
 - **A jar of notes.** If you allow it, Claude can leave you a short note now and then. A jar appears in the garden:

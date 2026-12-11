@@ -73,6 +73,7 @@ static int more = MORE_MENU;
 static uint32_t heardAt = 0;  // when the computer last said something
 
 static void setPage(int next);
+static void stopReplay();
 static void answer(const char *what);
 static void tell(const String &line);
 
@@ -729,6 +730,7 @@ static void setPage(int next) {
   directDirty = true;
   if (page == PG_STATS) lv_obj_scroll_to_y(views[PG_STATS], 0, LV_ANIM_OFF);
   reading = false;
+  stopReplay();
   for (int i = 0; i < PAGE_COUNT; i++) show(views[i], i == page && i != PG_GARDEN);
   showMore(MORE_MENU);
   markTab();
@@ -994,6 +996,39 @@ static void paintGarden(const Garden &g, uint32_t date, int hour, uint32_t hold)
   }
 }
 
+// The time-lapse: a few seconds from planting to today, then back by itself.
+static uint32_t replayAt = 0;
+static Garden preview;                    // a pretend one for trying the replay; never saved
+static const Garden *replayOf = &garden;
+static uint32_t gardenHold = 0;  // how long the planting button has been held
+
+static void stopReplay() {
+  replayAt = 0;
+  replaying = false;
+}
+
+static void startReplay(const Garden &of) {
+  if (grownDays(of) < 2) return;
+  replayOf = &of;
+  replayAt = millis() | 1;
+  replaying = true;
+}
+
+static void paintNow() {
+  if (replayAt) {
+    uint32_t total = grownDays(*replayOf), each = constrain(8000 / total, 30, 700);
+    uint32_t k = (millis() - replayAt) / each + 1;
+    if (k <= total + 2500 / each) {  // the last day stays for a moment
+      uint32_t date;
+      Garden then = pastGarden(*replayOf, min(k, total), date);
+      paintGarden(then, date, hourNow, 0);
+      return;
+    }
+    stopReplay();
+  }
+  paintGarden(garden, today, hourNow, gardenHold);
+}
+
 // The screensaver scenes are drawn live; a tap on the Scenes page skips to the next one.
 static const uint32_t SAVER_AFTER = 30000, SCENE_TIME = 24000;
 static int sceneNow = 0;
@@ -1028,7 +1063,6 @@ static struct {
   uint32_t since = 0;
 } finger;
 static bool planting = false;
-static uint32_t gardenHold = 0;
 
 static bool onPlantButton(int x, int y) {
   return x >= PLANT_X - 6 && x < PLANT_X + PLANT_W + 6 && y >= PLANT_Y - 8 && y < PLANT_Y + PLANT_H + 8;
@@ -1082,9 +1116,11 @@ static void pollTouch() {
       }
       if (!blockTouch && !covered() && page == PG_SAVER && more == MORE_SCENES && abs(dx) < 20 && abs(dy) < 20 && finger.y < VIEW_H)
         nextScene();
-      if (!blockTouch && !covered() && page == PG_GARDEN && !reading && abs(dx) < 20 && abs(dy) < 20 &&
-          finger.x >= JAR_X - 12 && finger.y >= JAR_Y - 10 && finger.y < VIEW_H)
-        openJar(true);
+      if (!blockTouch && !covered() && page == PG_GARDEN && !reading && abs(dx) < 20 && abs(dy) < 20 && finger.y < VIEW_H) {
+        if (replayAt) stopReplay();  // any tap on the garden ends the replay
+        else if (finger.x >= JAR_X - 12 && finger.y >= JAR_Y - 10) openJar(true);
+        else if (finger.x < 140 && finger.y >= 160) startReplay(garden);
+      }
       blockTouch = false;
       planting = false;
     }
@@ -1171,7 +1207,7 @@ static void screenshot() {
   Serial.printf("SHOT %d %d\n", W, H);
   lv_obj_invalidate(lv_scr_act());
   lv_refr_now(NULL);
-  if (!covered() && page == PG_GARDEN && !reading) paintGarden(garden, today, hourNow, gardenHold);
+  if (!covered() && page == PG_GARDEN && !reading) paintNow();
   if (!covered() && ((page == PG_SAVER && more == MORE_SCENES) || saverShowing)) paintScene(sceneNow, millis() - sceneStart);
   shooting = false;
   directDirty = true;
@@ -1191,7 +1227,7 @@ static void handleLine(const String &line, bool wireless) {
   if (!heardAt && p[0] != "?" && p[0] != "AUTH") ledFire(wireless ? EV_BLE : EV_USB);
   if (p[0] != "?" && p[0] != "AUTH") heardAt = millis();
   // Files, screenshots and the key are for the cable only.
-  if (wireless && (p[0] == "KEY" || p[0] == "PUT" || p[0] == "SHOT" || p[0] == "PEEK" || p[0] == "SCENE" || p[0] == "LETTER"))
+  if (wireless && (p[0] == "KEY" || p[0] == "PUT" || p[0] == "SHOT" || p[0] == "PEEK" || p[0] == "SCENE" || p[0] == "LETTER" || p[0] == "LAPSE" || p[0] == "PLAY"))
     return;
   if (p[0] == "AUTH" && n >= 2) {
     if (wireless && bleHasKey) bleSend("AUTH\t" + sign("A|" + p[1]));
@@ -1319,6 +1355,27 @@ static void handleLine(const String &line, bool wireless) {
     paintGarden(pretend, 20270000 + p[2].toInt() * 100 + p[3].toInt(), p[4].toInt(), 0);
     shooting = false;
     Serial.println("END");
+  } else if (p[0] == "LAPSE" && n >= 6) {  // one day of a pretend garden's replay (for screenshots), saves nothing
+    Garden pretend;
+    pretend.planted = strtoul(p[1].c_str(), NULL, 10);
+    pretend.lastDay = strtoul(p[2].c_str(), NULL, 10);
+    pretend.days = p[3].toInt();
+    pretend.trees = p[4].toInt();
+    uint32_t date, k = constrain(p[5].toInt(), 1, (long)max<uint32_t>(1, grownDays(pretend)));
+    Garden then = pastGarden(pretend, k, date);
+    shooting = replaying = true;
+    Serial.printf("SHOT %d %d\n", W, VIEW_H);
+    paintGarden(then, date, 12, 0);
+    shooting = false;
+    replaying = replayAt != 0;
+    Serial.printf("DATE %lu\n", (unsigned long)date);
+    Serial.println("END");
+  } else if (p[0] == "PLAY" && n >= 2 && today) {  // replay a pretend young tree (to try it before yours has days)
+    preview.days = constrain(p[1].toInt(), 2, 8);
+    preview.planted = dateNumber(dayNumber(today) - preview.days + 1);
+    preview.lastDay = today;
+    setPage(PG_GARDEN);
+    startReplay(preview);
   } else if (p[0] == "LETTER") {
     Serial.print(LETTER);
   } else if (p[0] == "PAGE?") {
@@ -1568,7 +1625,7 @@ void loop() {
     bool redraw = directDirty;
     if (redraw) lv_refr_now(NULL);  // let LVGL clear first, then paint over it
     directDirty = false;
-    if (page == PG_GARDEN) paintGarden(garden, today, hourNow, gardenHold);
+    if (page == PG_GARDEN) paintNow();
     else paintSaver();
   }
   delay(2);

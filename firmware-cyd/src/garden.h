@@ -19,6 +19,41 @@ static bool jarNew = false;  // one of them has not been read
 
 static uint32_t age(const Garden &g) { return g.trees * 1000 + g.days; }
 
+// ---------------------------------------------------------------- time-lapse
+// Nothing is recorded: a tree is drawn from its day count, so any past day can be drawn again. The dates in
+// between are spread evenly from planting to the last visit, which is what gives the seasons.
+
+static bool replaying = false;
+
+static long dayNumber(uint32_t date) {  // days since a fixed point, from yyyymmdd
+  long y = date / 10000, m = date / 100 % 100, d = date % 100;
+  y -= m <= 2;
+  long yoe = y % 400, doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1;
+  return y / 400 * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy;
+}
+
+static uint32_t dateNumber(long z) {  // and back
+  long era = z / 146097, doe = z - era * 146097;
+  long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  long doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+  long d = doy - (153 * mp + 2) / 5 + 1, m = mp < 10 ? mp + 3 : mp - 9;
+  return (yoe + era * 400 + (m <= 2)) * 10000 + m * 100 + d;
+}
+
+// How many days the garden has lived, over all its trees.
+static uint32_t grownDays(const Garden &g) { return g.planted ? g.trees * FULL_GROWN + g.days : 0; }
+
+// The garden as it was on its k-th day (1 to grownDays), and about when that was.
+static Garden pastGarden(const Garden &g, uint32_t k, uint32_t &date) {
+  Garden then = g;
+  then.trees = (k - 1) / FULL_GROWN;
+  then.days = (k - 1) % FULL_GROWN + 1;
+  uint32_t total = grownDays(g);
+  long first = dayNumber(g.planted), last = dayNumber(g.lastDay);
+  date = dateNumber(first + (total > 1 ? (long)((int64_t)(last - first) * (k - 1) / (total - 1)) : 0));
+  return then;
+}
+
 static bool parseGarden(const String &s, Garden &g) {
   unsigned long a, b, c, d;
   if (sscanf(s.c_str(), "%lu %lu %lu %lu", &a, &b, &c, &d) != 4 || !a) return false;
@@ -291,11 +326,13 @@ static void drawGarden(LGFX_Sprite &s, int top, const Garden &g, uint32_t date, 
     else if (g.trees) snprintf(label, sizeof(label), "Tree %lu, day %lu", (unsigned long)(g.trees + 1), (unsigned long)g.days);
     else snprintf(label, sizeof(label), "Day %lu", (unsigned long)g.days);
     s.setFont(&fonts::Font2);
-    int w = s.textWidth(label) + 22;
-    s.fillRoundRect(8, 170 - top, w, 26, 13, b.rgb(14, 17, 22));
+    int text = s.textWidth(label) + 22;
+    bool play = !replaying && !celebrate && grownDays(g) > 1;  // a tap on the label replays the days
+    s.fillRoundRect(8, 170 - top, text + (play ? 14 : 0), 26, 13, b.rgb(14, 17, 22));
     s.setTextColor(TFT_WHITE);
-    s.drawString(label, 8 + w / 2, 183 - top);
+    s.drawString(label, 8 + text / 2, 183 - top);
+    if (play) s.fillTriangle(text + 4, 177 - top, text + 4, 189 - top, text + 14, 183 - top, b.rgb(217, 119, 87));
   }
   s.setTextDatum(top_left);
-  if (jarCount) drawJar(b);
+  if (jarCount && !replaying) drawJar(b);
 }
