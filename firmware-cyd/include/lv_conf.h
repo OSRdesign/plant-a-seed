@@ -4,7 +4,10 @@
 
 #define LV_COLOR_DEPTH 16
 #define LV_COLOR_16_SWAP 1
-#define LV_MEM_SIZE (40U * 1024U)  // no PSRAM on this board
+#define LV_MEM_SIZE (48U * 1024U)  // no PSRAM on this board
+// Taken from the heap at start: a fixed array this big does not fit beside Bluetooth.
+#define LV_MEM_POOL_INCLUDE <stdlib.h>
+#define LV_MEM_POOL_ALLOC malloc
 #define LV_TICK_CUSTOM 1
 #define LV_TICK_CUSTOM_INCLUDE "Arduino.h"
 #define LV_TICK_CUSTOM_SYS_TIME_EXPR (millis())

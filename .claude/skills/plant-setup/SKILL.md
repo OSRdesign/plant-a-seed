@@ -53,12 +53,14 @@ If `check` shows hooks installed but `points_here` false, Claude Code is using a
 (`points_to`). Say which, and ask which copy they want to keep. `connect` from this folder replaces the other
 copy's entries; leaving them is fine too, the screen works either way as long as that folder stays.
 
-Explain, then ask two separate questions:
+Explain, then ask each question separately:
 1. May the screen **allow or deny** permission requests? Default no. If they are interested, tell them first: they
    must read the screen before approving; for file edits it shows the path, not the change.
 2. CYD only: show plan usage (Claude Pro or Max)? It sets Claude Code's status line. An existing one is left alone.
+3. CYD only: may Claude leave short notes in a jar on the screen? Default no. Each new session is then told about
+   the jar, and a note shows in the terminal too, as a last line starting `Jar note:`.
 
-Run `connect` with `--button` and/or `--statusline` as answered. A backup of their settings is written next to it.
+Run `connect` with `--button`, `--statusline` and/or `--notes` as answered. A backup of their settings is written next to it.
 
 ## 5. Test
 1. `status` must report a link.

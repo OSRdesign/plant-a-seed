@@ -4,6 +4,7 @@
 //   U sPct sSecs wPct wText ageSecs model ctxPct cost added removed minutes    usage (-1 = unknown)
 //   A row...                    sessions and subagents, each depth/state/name/activity/seconds split by 0x1F
 //   E long|context              a moment worth a signal
+//   J count newest | N i count newest label text    Claude's notes; the screen asks for them with "J?"
 //   AUTH nonce | KEY hex        wireless proof and (USB only) wireless key, see ble.h
 //   SHOT / PEEK answer with run-length encoded rectangles ("R x y w h", then count:colour pairs for each row)
 #include <Arduino.h>
@@ -520,8 +521,72 @@ static void updateBle() {
                                : String("A computer can only pair while you allow it here."));
 }
 
-static void buildUi() {
-  lv_obj_t *scr = lv_scr_act();
+// The jar: notes from Claude, newest first. The computer keeps them; the screen asks when it lacks one.
+static const int MAX_NOTES = 12;
+static struct {
+  String label, text;
+} notes[MAX_NOTES];
+static uint32_t jarHave = 0, jarNewest = 0, jarSeen = 0;
+static bool reading = false;  // the reader covers the garden
+static int noteAt = 0;
+static lv_obj_t *noteLabel, *noteText, *noteCount, *newerBtn, *olderBtn, *jarDot;
+
+static void showNote() {
+  noteAt = constrain(noteAt, 0, max(0, jarCount - 1));
+  put(noteLabel, notes[noteAt].label);
+  put(noteText, notes[noteAt].text);
+  put(noteCount, String(noteAt + 1) + " of " + String(jarCount));
+  lv_obj_align(noteCount, LV_ALIGN_TOP_RIGHT, -12, 14);
+  lv_obj_set_style_opa(newerBtn, noteAt > 0 ? LV_OPA_COVER : LV_OPA_40, 0);
+  lv_obj_set_style_opa(olderBtn, noteAt < jarCount - 1 ? LV_OPA_COVER : LV_OPA_40, 0);
+}
+
+static void markJar() {
+  jarNew = jarCount && jarNewest > jarSeen;
+  show(jarDot, jarNew);
+}
+
+static void openJar(bool open) {
+  reading = open && jarCount;
+  directDirty = true;
+  show(views[PG_GARDEN], page == PG_GARDEN && reading);
+  if (!reading) return;
+  noteAt = 0;
+  showNote();
+  jarSeen = jarNewest;
+  prefs.putUInt("jar", jarSeen);
+  markJar();
+}
+
+static void onJarBack(lv_event_t *) { openJar(false); }
+static void onNote(lv_event_t *e) {
+  noteAt += (int)(intptr_t)lv_event_get_user_data(e);
+  showNote();
+}
+
+static lv_obj_t *noteButton(lv_obj_t *v, int x, const char *name, int step) {
+  lv_obj_t *b = box(v, x, 164, 148, 36, C_CARD, 12);
+  lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(b, onNote, LV_EVENT_CLICKED, (void *)(intptr_t)step);
+  lv_obj_center(text(b, 0, 0, &lv_font_montserrat_14, C_TEXT, name));
+  return b;
+}
+
+static void buildJar(lv_obj_t *v) {
+  lv_obj_t *back = button(v, 8, 6, 64, 28, C_CARD, onJarBack, LV_EVENT_CLICKED);
+  lv_obj_center(text(back, 0, 0, &lv_font_montserrat_12, C_TEXT, LV_SYMBOL_LEFT " Back"));
+  text(v, 84, 11, &lv_font_montserrat_16, C_TEXT, "From Claude");
+  noteCount = text(v, 0, 0, &lv_font_montserrat_12, C_MUTED);
+  lv_obj_t *c = card(v, 8, 40, 304, 118);
+  noteLabel = text(c, 12, 10, &lv_font_montserrat_12, C_MUTED);
+  noteText = text(c, 12, 32, &lv_font_montserrat_14, C_TEXT);
+  lv_obj_set_width(noteText, 280);
+  lv_label_set_long_mode(noteText, LV_LABEL_LONG_WRAP);
+  newerBtn = noteButton(v, 8, LV_SYMBOL_LEFT " Newer", -1);
+  olderBtn = noteButton(v, 164, "Older " LV_SYMBOL_RIGHT, 1);
+}
+
+static void buildUi() {  lv_obj_t *scr = lv_scr_act();
   lv_obj_set_style_bg_color(scr, C_BG, 0);
   lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   for (int i = 0; i < PAGE_COUNT; i++) {
@@ -532,6 +597,7 @@ static void buildUi() {
   buildMonitor(views[PG_MONITOR]);
   buildStats(views[PG_STATS]);
   buildMore(views[PG_SAVER]);
+  buildJar(views[PG_GARDEN]);
 
   tabBar = box(scr, 0, VIEW_H, W, TABS_H, C_BAR, 0);
   for (int i = 0; i < PAGE_COUNT; i++) {
@@ -544,6 +610,8 @@ static void buildUi() {
     tabLabels[p] = text(t, 0, 0, &lv_font_montserrat_12, C_MUTED, TAB_NAME[i]);
     lv_obj_center(tabLabels[p]);
   }
+  jarDot = box(tabs[PG_GARDEN], 52, 2, 6, 6, C_YELLOW, 3);
+  show(jarDot, false);
 
   buildQuestion(scr);
   flashBox = box(scr, 0, 0, W, H, C_GREEN, 0);
@@ -566,6 +634,7 @@ static void setPage(int next) {
   quietSince = millis();
   directDirty = true;
   if (page == PG_STATS) lv_obj_scroll_to_y(views[PG_STATS], 0, LV_ANIM_OFF);
+  reading = false;
   for (int i = 0; i < PAGE_COUNT; i++) show(views[i], i == page && i != PG_GARDEN);
   showMore(MORE_MENU);
   markTab();
@@ -900,7 +969,7 @@ static void pollTouch() {
         show(views[PG_STATUS], true);
       }
       quietSince = millis();
-      planting = !blockTouch && !q.active && page == PG_GARDEN && !garden.planted && today && onPlantButton(x, y);
+      planting = !blockTouch && !q.active && page == PG_GARDEN && !reading && !garden.planted && today && onPlantButton(x, y);
     }
   } else {
     hits = 0;
@@ -915,6 +984,9 @@ static void pollTouch() {
       }
       if (!blockTouch && !q.active && !flashUntil && page == PG_SAVER && more == MORE_SCENES && abs(dx) < 20 && abs(dy) < 20 && finger.y < VIEW_H)
         nextScene();
+      if (!blockTouch && !q.active && !flashUntil && page == PG_GARDEN && !reading && abs(dx) < 20 && abs(dy) < 20 &&
+          finger.x >= JAR_X - 12 && finger.y >= JAR_Y - 10 && finger.y < VIEW_H)
+        openJar(true);
       blockTouch = false;
       planting = false;
     }
@@ -1001,7 +1073,7 @@ static void screenshot() {
   Serial.printf("SHOT %d %d\n", W, H);
   lv_obj_invalidate(lv_scr_act());
   lv_refr_now(NULL);
-  if (!q.active && !flashUntil && page == PG_GARDEN) paintGarden(garden, today, hourNow, gardenHold);
+  if (!q.active && !flashUntil && page == PG_GARDEN && !reading) paintGarden(garden, today, hourNow, gardenHold);
   if (!q.active && !flashUntil && ((page == PG_SAVER && more == MORE_SCENES) || saverShowing)) paintScene(sceneNow, millis() - sceneStart);
   shooting = false;
   directDirty = true;
@@ -1029,10 +1101,12 @@ static void handleLine(const String &line, bool wireless) {
     bool ok = bleSetKey(p[1]);
     Serial.printf("KEY\t%s\t%s\n", ok ? "ok" : "bad", NimBLEDevice::getAddress().toString().c_str());
   } else if (p[0] == "?") {
-    char hello[128];
-    snprintf(hello, sizeof(hello), "HELLO companion 1 %d %d up=%lus reset=%d board=cyd screen=%s heap=%u", sdOk, SCENE_COUNT,
+    lv_mem_monitor_t pool;
+    lv_mem_monitor(&pool);
+    char hello[160];
+    snprintf(hello, sizeof(hello), "HELLO companion 1 %d %d up=%lus reset=%d board=cyd screen=%s heap=%u ui=%u", sdOk, SCENE_COUNT,
              (unsigned long)(millis() / 1000), (int)esp_reset_reason(), lcd.twoUsb ? "st7789" : "ili9341",
-             (unsigned)ESP.getFreeHeap());
+             (unsigned)ESP.getFreeHeap(), (unsigned)pool.free_size);
     if (wireless) bleSend(hello);
     else Serial.println(hello);
   } else if (p[0] == "S" && n >= 5) {
@@ -1084,6 +1158,32 @@ static void handleLine(const String &line, bool wireless) {
       warnedAt = millis() | 1;
       ledFire(EV_VERY_HIGH);
     }
+  } else if (p[0] == "J" && n >= 3) {
+    static uint32_t askedAt = 0;
+    uint32_t newest = strtoul(p[2].c_str(), NULL, 10);
+    if (!p[1].toInt()) {
+      jarCount = jarHave = jarNewest = 0;
+      markJar();
+      if (reading) openJar(false);
+    } else if (newest != jarHave && (!askedAt || millis() - askedAt > 4000)) {
+      askedAt = millis() | 1;
+      tell("J?");
+    }
+  } else if (p[0] == "N" && n >= 6) {
+    int i = p[1].toInt(), count = constrain(p[2].toInt(), 0, MAX_NOTES);
+    if (i < 0 || i >= count) return;
+    notes[i].label = p[4];
+    notes[i].text = p[5];
+    if (i == count - 1) {  // the last one: the jar is complete
+      jarCount = count;
+      jarHave = jarNewest = strtoul(p[3].c_str(), NULL, 10);
+      markJar();
+      directDirty = true;
+      if (reading) openJar(true);
+    }
+  } else if (p[0] == "JAR") {  // open the reader (for screenshots)
+    setPage(PG_GARDEN);
+    openJar(true);
   } else if (p[0] == "G" && n >= 4) {
     gardenDate(p[1].toInt(), p[2].toInt(), p[3] == "1");
   } else if (p[0] == "PEEK" && n >= 6) {  // a pretend garden: saves nothing
@@ -1206,6 +1306,7 @@ void setup() {
   ledGreen = lcd.twoUsb ? 55 : 100;
   ledBoost = lcd.twoUsb ? 190 : 100;
   level = min<int>(prefs.getUChar("level", 2), 2);
+  jarSeen = prefs.getUInt("jar", 0);
   lcd.setBrightness(SCREEN_LEVEL[level]);
   lcd.fillScreen(TFT_BLACK);
   band.setColorDepth(16);
@@ -1338,7 +1439,7 @@ void loop() {
   }
   lv_timer_handler();
 
-  if (!q.active && !flashUntil && (page == PG_GARDEN || (page == PG_SAVER && more == MORE_SCENES) || saverShowing) && now - lastDirect >= 60) {
+  if (!q.active && !flashUntil && ((page == PG_GARDEN && !reading) || (page == PG_SAVER && more == MORE_SCENES) || saverShowing) && now - lastDirect >= 60) {
     lastDirect = now;
     bool redraw = directDirty;
     if (redraw) lv_refr_now(NULL);  // let LVGL clear first, then paint over it

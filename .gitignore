@@ -10,3 +10,4 @@ host/stats.json
 host/usage.json
 host/ble.json
 host/ble.tmp
+host/notes.json

@@ -14,6 +14,8 @@ static struct Garden {
 static uint32_t today = 0;
 static int hourNow = 12;
 static uint32_t plantedAt = 0, wateredAt = 0;
+static int jarCount = 0;     // notes from Claude (see main.cpp)
+static bool jarNew = false;  // one of them has not been read
 
 static uint32_t age(const Garden &g) { return g.trees * 1000 + g.days; }
 
@@ -195,6 +197,23 @@ static void drawVisitors(Brush &b, int x, uint32_t days, uint32_t trees, int mon
   }
 }
 
+// The jar of notes, in the bottom right corner once there is something in it. Screen coordinates.
+static const int JAR_X = 282, JAR_Y = 158;
+
+static void drawJar(Brush &b) {
+  const int x = JAR_X, y = JAR_Y - b.top;
+  b.s.fillRoundRect(x, y + 6, 30, 36, 8, b.rgb(176, 214, 226));
+  b.s.drawRoundRect(x, y + 6, 30, 36, 8, b.rgb(70, 110, 130));
+  b.s.fillRect(x + 4, y, 22, 7, b.rgb(170, 110, 60));
+  for (int i = 0; i < jarCount && i < 5; i++) {  // a slip of paper for each of the first five
+    const int px = x + 4 + (i % 2) * 11 + (i == 4) * 5, py = y + 31 - (i / 2) * 9;
+    b.s.fillRect(px, py, 11, 7, i % 2 ? b.rgb(255, 214, 190) : b.rgb(255, 246, 214));
+    b.s.drawFastHLine(px + 2, py + 3, 7, b.rgb(150, 130, 100));
+  }
+  b.s.drawFastVLine(x + 4, y + 12, 16, TFT_WHITE);  // the shine
+  if (jarNew) b.s.fillCircle(x + 28, y + 7, 5, b.rgb(255, 214, 64));
+}
+
 // Draw the rows [top, top + band height) of the garden into the sprite.
 static void drawGarden(LGFX_Sprite &s, int top, const Garden &g, uint32_t date, int hour, uint32_t hold, uint32_t now) {
   Brush b{s, top};
@@ -278,4 +297,5 @@ static void drawGarden(LGFX_Sprite &s, int top, const Garden &g, uint32_t date, 
     s.drawString(label, 8 + w / 2, 183 - top);
   }
   s.setTextDatum(top_left);
+  if (jarCount) drawJar(b);
 }

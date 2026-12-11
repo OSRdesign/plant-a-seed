@@ -5,6 +5,7 @@
     python host/install.py --remove     (combine with --global if installed that way)
     add --no-button to show status only, never answer permission requests
     add --statusline to also send usage limits to the screen (kept if you have your own status line)
+    add --notes to let Claude leave short notes in the jar on the screen (--no-notes to stop; else kept as it is)
 
 Entries left by another copy of the project (moved or downloaded again) are replaced, not kept beside.
 """
@@ -33,7 +34,7 @@ def copy_folder(script, installed):
 
 def hook_folder(hook, installed):
     args = hook.get("args") or []
-    if len(args) == 1 and str(args[0]).replace("\\", "/").endswith("/host/hook.py"):
+    if args[1:] in ([], ["--notes"]) and args and str(args[0]).replace("\\", "/").endswith("/host/hook.py"):
         return copy_folder(args[0], installed)
     return None
 
@@ -59,6 +60,9 @@ def main():
         shutil.copy(path, path.with_suffix(".json.bak"))
     hooks = settings.get("hooks", {})
     installed = installed_in(settings)
+    had_notes = any("--notes" in (h.get("args") or []) and hook_folder(h, installed)
+                    for groups in hooks.values() for group in groups for h in group.get("hooks", []))
+    notes = "--no-notes" not in sys.argv and ("--notes" in sys.argv or had_notes)
 
     for event in list(hooks):  # drop earlier companion entries
         groups = []
@@ -73,7 +77,7 @@ def main():
 
     if "--remove" not in sys.argv:
         python = sys.executable.replace("\\", "/")
-        command = {"type": "command", "command": python, "args": [HOOK], "timeout": 10}
+        command = {"type": "command", "command": python, "args": [HOOK] + (["--notes"] if notes else []), "timeout": 10}
         event = {"type": "http", "url": BASE + "/event", "timeout": 3}
         for name in ("SessionStart", "UserPromptSubmit"):
             hooks.setdefault(name, []).append({"hooks": [command]})

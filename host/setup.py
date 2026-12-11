@@ -8,7 +8,7 @@
     restore  --port P --file F     put a backup back
     hello    --port P              is the companion answering?
     content                        dongle only: draw the animations, copy them and the project to its SD card
-    connect  [--button] [--statusline]    add the hooks to Claude Code (button = may allow/deny)
+    connect  [--button] [--statusline] [--notes]  add the hooks to Claude Code (button = may allow/deny)
     bridge   start|stop            the background program
     status                         how the bridge reaches the screen
     demo                           show a few states on the screen
@@ -214,6 +214,7 @@ def cmd_content(_):
 
 def cmd_connect(a):
     args = ["--global"] + ([] if a.button else ["--no-button"]) + (["--statusline"] if a.statusline else [])
+    args += ["--notes"] if a.notes else []
     subprocess.run([sys.executable, str(HOST / "install.py"), *args], check=True)
 
 
@@ -311,6 +312,7 @@ def main():
         if name == "connect":
             p.add_argument("--button", action="store_true")
             p.add_argument("--statusline", action="store_true")
+            p.add_argument("--notes", action="store_true")
         if name == "bridge":
             p.add_argument("action", choices=("start", "stop"))
     a = parser.parse_args()

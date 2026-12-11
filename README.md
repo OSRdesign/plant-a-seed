@@ -60,6 +60,9 @@ Everything the dongle does, plus:
   about to run is refused. A command already running finishes first. It stops every session that is working.
 - **A forecast.** If at the present pace you would reach the 5-hour limit before it resets, Stats says when, and
   the light warns you half an hour ahead. (Needs the status line, see the setup.)
+- **A jar of notes.** If you allow it, Claude can leave you a short note now and then. A jar appears in the garden:
+  tap it to read. The note also shows in your terminal, as a last line starting `Jar note:`, and the notes stay on
+  your computer. Turn it on in the guided setup (or `python host/install.py --global --notes`; `--no-notes` to stop).
 - **Bluetooth,** so the board only needs power.
 
 ### Set it up

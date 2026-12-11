@@ -19,6 +19,7 @@ import serial
 
 from blelink import BleLink, name_of
 from device import find_ports, open_dongle
+from notes import Jar
 from pcstats import Sampler
 from usage import Usage
 
@@ -48,6 +49,7 @@ visited = ""              # the last date a prompt was sent: that is what grows 
 ask_lock = threading.Lock()
 stats = {"done": 0, "tools": 0, "allow": 0, "deny": 0}
 usage = Usage()
+jar = Jar()
 
 
 def clean(text, limit):
@@ -202,6 +204,7 @@ def refresh():
     send("T", stats["done"], stats["tools"], stats["allow"], stats["deny"])
     send("U", *usage.fields(clean))  # only the CYD's screen reads this one, and the next
     send("F", *usage.forecast_fields())
+    send("J", *jar.head())  # the screen asks with J? when it lacks the newest note
     send_rows()
     now = time.localtime()
     day = time.strftime("%Y%m%d", now)
@@ -304,6 +307,7 @@ def on_event(p):
             new = ("done", "Done!", "your turn")
             stats["done"] += 1
             save_stats()
+            jar.add(p.get("last_assistant_message"), project(p))
         elif event == "Notification" and p.get("notification_type") in ("permission_prompt", "elicitation_dialog",
                                                                       "agent_needs_input"):
             new = ("ask", "Need you!", "look at the PC")
@@ -392,6 +396,9 @@ def serial_loop():
                 question["event"].set()
             if parts == ["B"]:
                 pull_brake()
+            if parts == ["J?"]:
+                for message in jar.messages(clean):
+                    send("N", *message)
             if len(parts) == 2 and parts[0] == "V":
                 watching, sampled = parts[1] == "monitor", 0.0
         # A cable plugged in while on Bluetooth takes over.
