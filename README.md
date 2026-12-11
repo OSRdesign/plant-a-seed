@@ -52,7 +52,11 @@ Everything the dongle does, plus:
 - **Touch.** Tap a tab or swipe. **Hold to allow**, tap to deny, or hand the question back to the computer.
 - **Sessions and subagents** listed side by side when several things are running.
 - **Plan usage** (Claude Pro or Max): session and week, with reset times. Scroll for model, context, cost and lines.
-- **Five scenes drawn live,** and the same garden in a bigger sky.
+- **Five scenes drawn live,** and the same garden in a bigger sky. Under **More → Screensaver**, tap through them
+  and **Keep this one**, or leave them taking turns.
+- **A zen garden,** the last picture there. The mascot carries in one to nine rocks, slowly rakes shapes around
+  them, salutes, and begins another. It only moves while on screen, and carries on where it stopped, even after
+  unplugging.
 - **A light on the back** for questions, results and warnings, with a preview of every signal under More.
   It nags if Claude has waited two minutes for you.
 - **Brightness** setting, dimmed from 22:00 to 07:00. The BOOT button turns the picture upside down.

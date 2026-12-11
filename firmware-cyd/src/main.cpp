@@ -28,6 +28,7 @@ static bool sdOk = false;
 #include "led.h"
 #include "garden.h"
 #include "scenes.h"
+#include "zen.h"
 
 // Tab order on screen differs from the page numbers, which match the dongle's protocol.
 enum Page { PG_STATUS, PG_MONITOR, PG_STATS, PG_SAVER, PG_GARDEN, PAGE_COUNT };
@@ -435,7 +436,20 @@ static lv_obj_t *ledSwitch, *ledHint;
 static lv_obj_t *moreMenu, *moreBle, *bleState, *bleCount, *bleHelp, *blePasskey, *bleForgetFill;
 static uint32_t forgetHeld = 0;
 
+// The screensaver: every scene in turn, or the one you keep. The zen garden comes after the scenes.
+static const int ZEN = SCENE_COUNT, SAVER_ITEMS = SCENE_COUNT + 1;
+static int saverChoice = -1;  // -1: all the scenes in turn
+static int sceneNow = 0;
+static uint32_t sceneStart = 0, saverDrawn = 0;
+
+static void showScene(int next) {
+  sceneNow = next;
+  sceneStart = millis();
+  directDirty = true;
+}
+
 static void showMore(int next) {
+  if (next == MORE_SCENES && more != MORE_SCENES) showScene(saverChoice >= 0 ? saverChoice : 0);
   more = next;
   directDirty = true;
   show(views[PG_SAVER], page == PG_SAVER && more != MORE_SCENES);
@@ -500,7 +514,7 @@ static void onLevel(lv_event_t *e) {
 
 static void buildMore(lv_obj_t *v) {
   moreMenu = box(v, 0, 0, W, VIEW_H, C_BG, 0);
-  entry(moreMenu, 5, "Screensaver scenes", "Tap a scene to see the next one", MORE_SCENES);
+  entry(moreMenu, 5, "Screensaver", "All scenes, one of them, or zen", MORE_SCENES);
   entry(moreMenu, 55, "Bluetooth", "Pair or forget a computer", MORE_BLE);
   lv_obj_t *light = card(moreMenu, 8, 105, 304, 46);
   lv_obj_add_flag(light, LV_OBJ_FLAG_CLICKABLE);
@@ -1029,30 +1043,65 @@ static void paintNow() {
   paintGarden(garden, today, hourNow, gardenHold);
 }
 
-// The screensaver scenes are drawn live; a tap on the Scenes page skips to the next one.
+// The screensaver scenes are drawn live. On its page a tap shows the next one, and the button keeps it.
 static const uint32_t SAVER_AFTER = 30000, SCENE_TIME = 24000;
-static int sceneNow = 0;
-static uint32_t sceneStart = 0, saverDrawn = 0;
+static const int KEEP_X = 178, KEEP_Y = 170, KEEP_W = 134, KEEP_H = 28;
 
-static void nextScene() {
-  sceneNow = (sceneNow + 1) % SCENE_COUNT;
-  sceneStart = millis();
+static bool choosing() { return page == PG_SAVER && more == MORE_SCENES; }
+
+static void drawPill(LGFX_Sprite &s, int top, int x, int y, int w, const char *label, uint16_t back, uint16_t ink) {
+  s.fillRoundRect(x, y - top, w, KEEP_H, KEEP_H / 2, back);
+  s.setTextColor(ink);
+  s.drawString(label, x + w / 2, y + KEEP_H / 2 - top);
+}
+
+static void drawKeep(LGFX_Sprite &s, int top, int scene) {
+  bool kept = saverChoice == scene;
+  uint16_t dark = s.color565(14, 17, 22), clay = s.color565(217, 119, 87);
+  s.setFont(&fonts::Font2);
+  s.setTextDatum(middle_center);
+  drawPill(s, top, KEEP_X, KEEP_Y, KEEP_W, kept ? "Kept" : "Keep this one", kept ? clay : dark, kept ? dark : TFT_WHITE);
+  s.setTextDatum(top_left);
 }
 
 static void paintScene(int scene, uint32_t ms) {
+  if (scene == ZEN) {
+    if (!zenReady()) {  // no memory for the sand: show a scene instead
+      showScene(0);
+      return;
+    }
+    zenTick();
+  }
   for (int top = 0; top < VIEW_H; top += BAND) {
-    drawScene(band, top, scene, ms);
+    if (scene == ZEN) drawZen(band, top);
+    else drawScene(band, top, scene, ms);
+    if (choosing()) drawKeep(band, top, scene);
     if (shooting) dumpRect(0, top, W, BAND, (const uint16_t *)band.getBuffer());
     else band.pushSprite(0, top);
   }
 }
 
 static void paintSaver() {
-  // Move on after SCENE_TIME, or when the screensaver comes back after something else.
-  if (millis() - saverDrawn > 500 && saverDrawn) nextScene();
-  if (millis() - sceneStart >= SCENE_TIME) nextScene();
+  if (!choosing()) {
+    if (saverChoice >= 0) {
+      if (sceneNow != saverChoice) showScene(saverChoice);
+    } else {
+      // Move on after SCENE_TIME, or when the screensaver comes back after something else.
+      bool back = saverDrawn && millis() - saverDrawn > 500;
+      if (back || sceneNow == ZEN || millis() - sceneStart >= SCENE_TIME) showScene((sceneNow + 1) % SCENE_COUNT);
+    }
+  }
   paintScene(sceneNow, millis() - sceneStart);
   saverDrawn = millis();
+}
+
+static void tapScene(int x, int y) {
+  if (x >= KEEP_X - 8 && y >= KEEP_Y - 8) {
+    saverChoice = saverChoice == sceneNow ? -1 : sceneNow;
+    prefs.putChar("saver", saverChoice);
+  } else {
+    showScene((sceneNow + 1) % SAVER_ITEMS);
+  }
 }
 
 // ---------------------------------------------------------------- touch
@@ -1115,7 +1164,7 @@ static void pollTouch() {
         setPage(TAB_PAGE[(tab + (dx < 0 ? 1 : PAGE_COUNT - 1)) % PAGE_COUNT]);
       }
       if (!blockTouch && !covered() && page == PG_SAVER && more == MORE_SCENES && abs(dx) < 20 && abs(dy) < 20 && finger.y < VIEW_H)
-        nextScene();
+        tapScene(finger.x, finger.y);
       if (!blockTouch && !covered() && page == PG_GARDEN && !reading && abs(dx) < 20 && abs(dy) < 20 && finger.y < VIEW_H) {
         if (replayAt) stopReplay();  // any tap on the garden ends the replay
         else if (finger.x >= JAR_X - 12 && finger.y >= JAR_Y - 10) openJar(true);
@@ -1227,7 +1276,7 @@ static void handleLine(const String &line, bool wireless) {
   if (!heardAt && p[0] != "?" && p[0] != "AUTH") ledFire(wireless ? EV_BLE : EV_USB);
   if (p[0] != "?" && p[0] != "AUTH") heardAt = millis();
   // Files, screenshots and the key are for the cable only.
-  if (wireless && (p[0] == "KEY" || p[0] == "PUT" || p[0] == "SHOT" || p[0] == "PEEK" || p[0] == "SCENE" || p[0] == "LETTER" || p[0] == "LAPSE" || p[0] == "PLAY"))
+  if (wireless && (p[0] == "KEY" || p[0] == "PUT" || p[0] == "SHOT" || p[0] == "PEEK" || p[0] == "SCENE" || p[0] == "LETTER" || p[0] == "LAPSE" || p[0] == "PLAY" || p[0] == "ZEN" || p[0] == "ZSHOW"))
     return;
   if (p[0] == "AUTH" && n >= 2) {
     if (wireless && bleHasKey) bleSend("AUTH\t" + sign("A|" + p[1]));
@@ -1376,6 +1425,18 @@ static void handleLine(const String &line, bool wireless) {
     preview.lastDay = today;
     setPage(PG_GARDEN);
     startReplay(preview);
+  } else if (p[0] == "ZEN" && n >= 3) {  // for screenshots: ZEN seconds rocks. Replaces the saved garden.
+    if (zenReady()) {
+      zenPlan(p[2].toInt());
+      for (long i = p[1].toInt() * 20L; i > 0; i--) zenStep(0.05f);
+      zenSave();
+    }
+  } else if (p[0] == "ZSHOW") {  // open the zen garden's page, and say how far it is
+    setPage(PG_SAVER);
+    showMore(MORE_SCENES);
+    sceneNow = ZEN;
+    if (zenReady()) Serial.printf("ZEN phase=%d rocks=%d/%d stroke=%d/%d heap=%u\n", (int)zen.phase, zen.placed,
+                                  zen.rockCount, zen.stroke, zen.strokeCount, (unsigned)ESP.getFreeHeap());
   } else if (p[0] == "LETTER") {
     Serial.print(LETTER);
   } else if (p[0] == "PAGE?") {
@@ -1487,6 +1548,7 @@ void setup() {
   ledBoost = lcd.twoUsb ? 190 : 100;
   level = min<int>(prefs.getUChar("level", 2), 2);
   jarSeen = prefs.getUInt("jar", 0);
+  saverChoice = constrain((int)prefs.getChar("saver", -1), -1, SAVER_ITEMS - 1);
   lcd.setBrightness(SCREEN_LEVEL[level]);
   lcd.fillScreen(TFT_BLACK);
   band.setColorDepth(16);
@@ -1553,6 +1615,7 @@ void loop() {
     stateSince = quietSince = now;
   }
   if (passkey) closeRecap();
+  if (zen.sand && saverChoice != ZEN && !(choosing() && sceneNow == ZEN)) zenFree();
   // A pairing code must be seen: bring the Bluetooth screen up.
   if (passkey && !(page == PG_SAVER && more == MORE_BLE)) {
     uint32_t open = pairingUntil;
