@@ -21,6 +21,8 @@ struct LedNow {
 
 static bool ledOn = true;
 static int ledPower = 45;  // percent of full power: at 100 it dazzles
+static int ledGreen = 100;  // percent: the green of the two-USB board's LED is much stronger
+static int ledBoost = 100;  // percent: and the rest of that LED is weaker
 static LedEvent ledEvent = EV_NONE;
 static uint32_t ledEventAt = 0, ledDemoAt = 0;  // demo: non-zero while it plays
 
@@ -136,8 +138,8 @@ static const char *ledDemoName() {
 }
 
 static void ledWrite(Glow c) {  // active low
-  const uint8_t v[] = {c.r, c.g, c.b};
-  for (int i = 0; i < 3; i++) ledcWrite(i, 255 - v[i] * ledPower / 100);
+  const uint8_t v[] = {c.r, (uint8_t)(c.g * ledGreen / 100), c.b};
+  for (int i = 0; i < 3; i++) ledcWrite(i, 255 - min(255, v[i] * ledPower * ledBoost / 10000));
 }
 
 static void ledUpdate(const LedNow &real) {

@@ -1,0 +1,288 @@
+"""The setup, one non-interactive step at a time, so that Claude can guide it (see .claude/skills/plant-setup).
+
+    check                          what is here: Python, packages, boards, Claude Code settings, bridge
+    packages                       install the Python packages
+    identify --port P              ask the chip what it is (restarts the board, writes nothing)
+    backup   --port P              save the whole flash to backup/ and verify it
+    flash    --port P --board B    write the ready-made firmware (B: cyd or dongle). Replaces what is there
+    restore  --port P --file F     put a backup back
+    hello    --port P              is the companion answering?
+    content                        dongle only: draw the animations, copy them and the project to its SD card
+    connect  [--button] [--statusline]    add the hooks to Claude Code (button = may allow/deny)
+    bridge   start|stop            the background program
+    status                         how the bridge reaches the screen
+    demo                           show a few states on the screen
+    ask-test                       put a harmless permission question on the screen and report the answer
+    ble-key                        cyd on USB: give it the wireless key
+    ble-test                       reach the cyd over Bluetooth
+
+Every command that needs the serial port stops the bridge first.
+"""
+import argparse
+import importlib.util
+import json
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+HOST = Path(__file__).resolve().parent
+ROOT = HOST.parent
+BASE = "http://127.0.0.1:47653"
+PACKAGES = {"serial": "pyserial", "psutil": "psutil", "PIL": "pillow", "esptool": "esptool", "bleak": "bleak"}
+BOARDS = {
+    "cyd": {"chip": "ESP32", "mb": 4, "baud": "460800", "folder": "release/cyd",
+            "parts": (("0x1000", "bootloader.bin"), ("0x8000", "partitions.bin"),
+                      ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
+    "dongle": {"chip": "ESP32-S3", "mb": 16, "baud": "460800", "folder": "release",
+               "parts": (("0x0", "bootloader.bin"), ("0x8000", "partitions.bin"),
+                         ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
+}
+
+
+def post(path, payload, timeout=3):
+    req = urllib.request.Request(BASE + path, data=json.dumps(payload).encode(),
+                                 headers={"Content-Type": "application/json"})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    return json.loads(opener.open(req, timeout=timeout).read() or b"{}")
+
+
+def bridge_status():
+    try:
+        return post("/status", {})
+    except OSError:
+        return None
+
+
+def stop_bridge():
+    try:
+        post("/quit", {})
+        time.sleep(3)
+    except OSError:
+        pass
+
+
+def start_bridge():
+    if bridge_status() is None:
+        sys.path.insert(0, str(HOST))
+        import hook
+        hook.start_bridge()
+    for _ in range(40):  # it may take a while to find the screen, longer over Bluetooth
+        status = bridge_status()
+        if status and status.get("link"):
+            return status
+        time.sleep(0.5)
+    return bridge_status()
+
+
+def esptool(*args, quiet=False):
+    result = subprocess.run([sys.executable, "-m", "esptool", *map(str, args)], capture_output=True, text=True,
+                            errors="replace")
+    if result.returncode:
+        sys.exit("esptool failed:\n" + (result.stdout + result.stderr)[-1500:])
+    if not quiet:
+        print("\n".join(line for line in result.stdout.splitlines()[-4:]))
+    return result.stdout
+
+
+def identify(port):
+    stop_bridge()
+    out = esptool("--port", port, "flash_id", quiet=True)
+    chip = re.search(r"Chip is (\S+)", out)
+    size = re.search(r"Detected flash size: (\d+)MB", out)
+    mac = re.search(r"MAC: ([0-9a-f:]+)", out)
+    name = chip.group(1) if chip else "unknown"
+    family = "ESP32-S3" if "S3" in name else "ESP32" if name.startswith(("ESP32-D0", "ESP32-U4", "ESP32-PICO")) or name == "ESP32" else name
+    return {"chip": name, "family": family, "flash_mb": int(size.group(1)) if size else 0,
+            "mac": mac.group(1) if mac else ""}
+
+
+def cmd_check(_):
+    missing = [pip for module, pip in PACKAGES.items() if not importlib.util.find_spec(module)]
+    boards = []
+    if "pyserial" not in missing:
+        from serial.tools import list_ports
+        kinds = {(0x303A, 0x1001): "dongle (ESP32-S3 USB)", (0x1A86, 0x7523): "CH340 serial: likely a CYD"}
+        boards = [{"port": p.device, "looks_like": kinds.get((p.vid, p.pid), "other"), "name": p.description}
+                  for p in list_ports.comports() if p.vid]
+    settings = Path.home() / ".claude" / "settings.json"
+    try:
+        data = json.loads(settings.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    hooks = json.dumps(data.get("hooks", {}))
+    line = json.dumps(data.get("statusLine"))
+    print(json.dumps({
+        "python": sys.version.split()[0], "os": sys.platform, "folder": str(ROOT), "missing_packages": missing,
+        "serial_devices": boards,
+        "claude": {"hooks_installed": BASE in hooks, "button_can_approve": BASE + "/permission" in hooks,
+                   "status_line": "none" if line == "null" else "ours" if "statusline.py" in line else "someone else's"},
+        "bridge": bridge_status(), "wireless_key": (HOST / "ble.json").exists(),
+    }, indent=2))
+
+
+def cmd_packages(_):
+    subprocess.run([sys.executable, "-m", "pip", "install", "-r", str(ROOT / "requirements.txt")], check=True)
+
+
+def cmd_identify(a):
+    print(json.dumps(identify(a.port)))
+
+
+def cmd_backup(a):
+    info = identify(a.port)
+    if not info["flash_mb"]:
+        sys.exit("Could not read the flash size.")
+    folder = ROOT / "backup"
+    folder.mkdir(exist_ok=True)
+    path = folder / f"{info['family'].lower()}-{info['mac'].replace(':', '')}-{time.strftime('%Y%m%d-%H%M%S')}.bin"
+    size = info["flash_mb"] * 1024 * 1024
+    for baud in ("230400", "115200"):  # some USB chips corrupt long reads at higher speeds
+        try:
+            esptool("--port", a.port, "--baud", baud, "read_flash", "--no-progress", "0", hex(size), path, quiet=True)
+            break
+        except SystemExit:
+            if baud == "115200":
+                raise
+    esptool("--port", a.port, "--baud", "230400", "verify_flash", "0", path, quiet=True)
+    print(f"Backed up and verified: {path}")
+
+
+def cmd_flash(a):
+    board = BOARDS[a.board]
+    info = identify(a.port)
+    if info["family"] != board["chip"] or info["flash_mb"] < board["mb"]:
+        sys.exit(f"Not writing: this is {info['chip']} with {info['flash_mb']} MB, "
+                 f"the {a.board} firmware needs {board['chip']} with {board['mb']} MB.")
+    args = []
+    for address, name in board["parts"]:
+        args += [address, ROOT / board["folder"] / name]
+    chip = board["chip"].lower().replace("-", "")
+    esptool("--chip", chip, "--port", a.port, "--baud", board["baud"], "write_flash",
+            "--flash_size", "detect", *args)
+    time.sleep(4)
+    cmd_hello(a)
+
+
+def cmd_restore(a):
+    if not Path(a.file).is_file():
+        sys.exit("No such backup file.")
+    stop_bridge()
+    esptool("--port", a.port, "--baud", "460800", "write_flash", "0", a.file)
+
+
+def cmd_hello(a):
+    stop_bridge()
+    import serial
+    s = serial.Serial()
+    s.port, s.baudrate, s.timeout = a.port, 115200, 0.3
+    s.dtr = s.rts = False
+    s.open()
+    for _ in range(20):
+        s.write(b"?\n")
+        line = s.readline().decode("ascii", "replace").strip()
+        if line.startswith("HELLO companion"):
+            print("The companion answers:", line)
+            return
+    sys.exit("No answer. Unplug the board, plug it back in without touching any button, and try again.")
+
+
+def cmd_content(_):
+    stop_bridge()
+    for script in ("sprites/make_sprites.py", "sprites/make_savers.py", "host/upload_sprites.py", "host/pack_card.py"):
+        print("running", script, flush=True)
+        subprocess.run([sys.executable, str(ROOT / script)], check=True)
+
+
+def cmd_connect(a):
+    args = ["--global"] + ([] if a.button else ["--no-button"]) + (["--statusline"] if a.statusline else [])
+    subprocess.run([sys.executable, str(HOST / "install.py"), *args], check=True)
+
+
+def cmd_bridge(a):
+    stop_bridge()
+    print(json.dumps(start_bridge()) if a.action == "start" else "stopped")
+
+
+def cmd_status(_):
+    print(json.dumps(start_bridge()))
+
+
+def need_link():
+    status = start_bridge()
+    if not status or not status.get("link"):
+        sys.exit("The bridge does not reach any screen (plugged in? paired?).")
+    return status
+
+
+def cmd_demo(_):
+    need_link()
+    event = lambda name, **more: post("/event", {"hook_event_name": name, "session_id": "demo",
+                                                  "cwd": "setup-test", **more})
+    event("SessionStart")
+    time.sleep(2)
+    for tool, data in (("Edit", {"file_path": "hello.py"}), ("Grep", {"pattern": "seed"}),
+                       ("Bash", {"description": "say hello"})):
+        event("PreToolUse", tool_name=tool, tool_input=data)
+        time.sleep(3)
+    event("Stop")
+    time.sleep(4)
+    event("SessionEnd")
+    print("Shown: Hello, Coding, Searching, Running, Done.")
+
+
+def cmd_ask_test(_):
+    need_link()
+    reply = post("/permission", {"session_id": "demo", "cwd": "setup-test", "tool_name": "Bash",
+                                 "tool_input": {"command": "echo this is only a test"}}, timeout=30)
+    answer = reply.get("hookSpecificOutput", {}).get("decision", {}).get("behavior")
+    print("answer:", answer or "none (sent to the computer, timed out, or the screen was busy)")
+
+
+def cmd_ble_key(_):
+    stop_bridge()
+    subprocess.run([sys.executable, str(HOST / "ble_setup.py")], check=True)
+
+
+def cmd_ble_test(_):
+    stop_bridge()
+    sys.path.insert(0, str(HOST))
+    import blelink
+    if not blelink.load_config():
+        sys.exit("No wireless key yet: run ble-key with the board on USB.")
+    for _ in range(3):
+        link = blelink.open_ble()
+        if link:
+            link.close()
+            time.sleep(2)
+            print("Bluetooth works: the board was reached and proved it holds the key.")
+            return
+        time.sleep(2)
+    sys.exit("Could not reach it over Bluetooth. Is it paired in the computer's settings, powered and nearby?")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("check", "packages", "identify", "backup", "flash", "restore", "hello", "content", "connect",
+                 "bridge", "status", "demo", "ask-test", "ble-key", "ble-test"):
+        p = sub.add_parser(name)
+        if name in ("identify", "backup", "flash", "restore", "hello"):
+            p.add_argument("--port", required=True)
+        if name == "flash":
+            p.add_argument("--board", required=True, choices=BOARDS)
+        if name == "restore":
+            p.add_argument("--file", required=True)
+        if name == "connect":
+            p.add_argument("--button", action="store_true")
+            p.add_argument("--statusline", action="store_true")
+        if name == "bridge":
+            p.add_argument("action", choices=("start", "stop"))
+    a = parser.parse_args()
+    globals()["cmd_" + a.command.replace("-", "_")](a)
+
+
+if __name__ == "__main__":
+    main()

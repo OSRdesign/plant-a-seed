@@ -1,5 +1,6 @@
 backup/
-.claude/
+.claude/*
+!.claude/skills/
 .pio/
 .vscode/
 __pycache__/

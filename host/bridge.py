@@ -3,6 +3,7 @@
 POST /event       any hook payload: updates what the dongle shows
 POST /permission  a PermissionRequest payload: waits for the button, answers the hook
 POST /statusline  the status line's session figures (usage limits, model, cost)
+POST /status      how the screen is reached: usb, bluetooth or not at all
 POST /quit        stop the bridge
 """
 import json
@@ -390,6 +391,10 @@ class Handler(BaseHTTPRequestHandler):
                 send("U", *usage.fields(clean))
                 on_context(payload)
             reply = {}
+        elif self.path == "/status":
+            current_link = link
+            kind = None if not current_link else "bluetooth" if isinstance(current_link, BleLink) else "usb"
+            reply = {"link": kind, "sessions": len(sessions)}
         elif self.path == "/quit":
             reply = {}
             threading.Thread(target=self.server.shutdown, daemon=True).start()

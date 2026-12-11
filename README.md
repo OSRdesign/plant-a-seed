@@ -7,6 +7,17 @@ It also runs on the **[CYD touch screen](#on-a-cyd-esp32-2432s028)**, with or wi
 
 <p align="center"><img src="docs/wish.gif" alt="The gardener plants a seed and stays through the seasons"></p>
 
+## Set it up with Claude
+
+Plug in the board, open [Claude Code](https://claude.com/claude-code) in the folder where you want the project to
+live, and paste:
+
+    Download https://github.com/OSRdesign/plant-a-seed into this folder, then follow its .claude/skills/plant-setup/SKILL.md to set it up with me.
+
+Claude installs what is missing, backs up your board, flashes it, connects Claude Code, tests it with you and,
+on a CYD, sets up Bluetooth. It asks before each change. Already downloaded it? Open Claude Code in the project
+folder and type `/plant-setup`. The same steps by hand are described below.
+
 ## What it does
 
 ![Companion screens](docs/companion.png)
@@ -27,8 +38,8 @@ It also runs on the **[CYD touch screen](#on-a-cyd-esp32-2432s028)**, with or wi
 ## On a CYD (ESP32-2432S028)
 
 The "Cheap Yellow Display" has a 2.8" 320x240 touch screen, an RGB LED and Bluetooth, so it gets its own,
-larger interface. **Tested on the version with a single micro-USB port.** The two-port version usually has a
-different screen controller and has not been tried.
+larger interface. **Both versions work with the same firmware:** one micro-USB port (ILI9341 screen) and two
+USB ports (ST7789 screen) have been tested; the screen is detected at start-up.
 
 ![CYD screens](docs/cyd.png)
 

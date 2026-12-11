@@ -969,8 +969,9 @@ static void handleLine(const String &line, bool wireless) {
     Serial.printf("KEY\t%s\t%s\n", ok ? "ok" : "bad", NimBLEDevice::getAddress().toString().c_str());
   } else if (p[0] == "?") {
     char hello[128];
-    snprintf(hello, sizeof(hello), "HELLO companion 1 %d %d up=%lus reset=%d board=cyd heap=%u", sdOk, SCENE_COUNT,
-             (unsigned long)(millis() / 1000), (int)esp_reset_reason(), (unsigned)ESP.getFreeHeap());
+    snprintf(hello, sizeof(hello), "HELLO companion 1 %d %d up=%lus reset=%d board=cyd screen=%s heap=%u", sdOk, SCENE_COUNT,
+             (unsigned long)(millis() / 1000), (int)esp_reset_reason(), lcd.twoUsb ? "st7789" : "ili9341",
+             (unsigned)ESP.getFreeHeap());
     if (wireless) bleSend(hello);
     else Serial.println(hello);
   } else if (p[0] == "S" && n >= 5) {
@@ -1132,8 +1133,9 @@ void setup() {
   prefs.begin("companion");
   ledBegin();
   rotation = prefs.getUChar("rot", 1);
-  lcd.init();
-  lcd.setRotation(rotation);
+  lcd.start(rotation);
+  ledGreen = lcd.twoUsb ? 55 : 100;
+  ledBoost = lcd.twoUsb ? 190 : 100;
   level = min<int>(prefs.getUChar("level", 2), 2);
   lcd.setBrightness(SCREEN_LEVEL[level]);
   lcd.fillScreen(TFT_BLACK);
