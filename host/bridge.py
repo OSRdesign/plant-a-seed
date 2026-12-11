@@ -17,6 +17,7 @@ from pathlib import Path
 
 import serial
 
+from away import Away, idle_seconds
 from blelink import BleLink, name_of
 from device import find_ports, open_dongle
 from notes import Jar
@@ -52,6 +53,7 @@ stats = {"done": 0, "tools": 0, "allow": 0, "deny": 0}
 usage = Usage()
 jar = Jar()
 ribbon = Ribbon()
+away = Away()
 
 
 def clean(text, limit):
@@ -197,6 +199,16 @@ def brake(p, event, sid):
     return reply
 
 
+def send_recap():
+    """What happened while you were away; the CYD shows it at your first touch."""
+    names = [projects.get(sid) or "a session" for sid, v in sessions.items() if sid != "demo" and
+             (v["state"] == "ask" or (question and question["session"] == sid))]
+    number, *rest = away.fields(names)
+    if rest:
+        rest[2], rest[3] = clean(rest[2], 40)[0], clean(rest[3], 30)[0]
+    send("W", number, *rest)
+
+
 def refresh():
     v = current()
     title, detail = v["title"], v["detail"]
@@ -208,6 +220,7 @@ def refresh():
     send("F", *usage.forecast_fields())
     send("J", *jar.head())  # the screen asks with J? when it lacks the newest note
     send("R", *ribbon.fields())
+    send_recap()
     send_rows()
     now = time.localtime()
     day = time.strftime("%Y%m%d", now)
@@ -277,6 +290,8 @@ def on_event(p):
     with lock:
         if event == "UserPromptSubmit" and sid != "demo":
             visited = time.strftime("%Y%m%d")
+            if idle_seconds() is None:  # else the keyboard tells; a scheduled prompt is not you
+                away.user()
         project(p)  # remember the folder as early as possible
         if question and question["session"] == sid and event in ("Stop", "PostToolUse", "PostToolUseFailure",
                                                                  "UserPromptSubmit", "SessionEnd"):
@@ -310,6 +325,8 @@ def on_event(p):
             new = ("done", "Done!", "your turn")
             stats["done"] += 1
             save_stats()
+            if sid != "demo":
+                away.done(project(p))
             jar.add(p.get("last_assistant_message"), project(p))
         elif event == "Notification" and p.get("notification_type") in ("permission_prompt", "elicitation_dialog",
                                                                       "agent_needs_input"):
@@ -390,6 +407,7 @@ def ribbon_loop():
         now = time.time()
         with lock:
             ribbon.add(doing(), min(now - last, 5), now)  # a computer that slept did not work all that time
+            away.tick(idle_seconds(), usage.fields(clean)[0], now)
         last = now
 
 
@@ -420,8 +438,14 @@ def serial_loop():
             if len(parts) == 3 and parts[0] == "D" and question and parts[1] == question["id"]:
                 question["answer"] = parts[2]
                 question["event"].set()
+                if parts[2] != "pc":  # "pc" is also what a timeout sends
+                    away.user()
             if parts == ["B"]:
+                away.user()
                 pull_brake()
+            if parts == ["W!"]:
+                away.dismiss()
+                send_recap()
             if parts == ["J?"]:
                 for message in jar.messages(clean):
                     send("N", *message)

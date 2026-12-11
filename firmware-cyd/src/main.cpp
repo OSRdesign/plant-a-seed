@@ -6,6 +6,7 @@
 //   E long|context              a moment worth a signal
 //   J count newest | N i count newest label text    Claude's notes; the screen asks for them with "J?"
 //   R workMin waitMin strip slot    today: one of . w y for each ten minutes
+//   W number [awayMin tasks projects waiting before now]    recap, shown at the next touch; "W!" = seen
 //   AUTH nonce | KEY hex        wireless proof and (USB only) wireless key, see ble.h
 //   SHOT / PEEK answer with run-length encoded rectangles ("R x y w h", then count:colour pairs for each row)
 #include <Arduino.h>
@@ -627,7 +628,59 @@ static void buildJar(lv_obj_t *v) {
   olderBtn = noteButton(v, 164, "Older " LV_SYMBOL_RIGHT, 1);
 }
 
-static void buildUi() {  lv_obj_t *scr = lv_scr_act();
+// While you were away: kept until the first touch, built only while it is on screen.
+static struct {
+  uint32_t number = 0, seen = 0;
+  int minutes = 0, tasks = 0, before = -1, now = -1;
+  String projects, waiting;
+} recap;
+
+static lv_obj_t *recapBox = NULL;
+static bool recapDue() { return !recapBox && recap.number && recap.number != recap.seen; }
+// Something lies over the pages: no painting on top of it, and no touch for what is underneath.
+static bool covered() { return q.active || flashUntil || recapBox; }
+
+static void closeRecap() {
+  if (!recapBox) return;
+  lv_obj_del_async(recapBox);
+  recapBox = NULL;
+  directDirty = true;
+}
+static void onRecap(lv_event_t *) { closeRecap(); }
+
+static void centred(lv_obj_t *parent, int y, int w, const lv_font_t *font, lv_color_t colour, const String &s) {
+  lv_obj_t *l = text(parent, 0, y, font, colour, s.c_str());
+  lv_obj_set_size(l, w, lv_font_get_line_height(font));
+  lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+  lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+}
+
+static void openRecap() {
+  recap.seen = recap.number;
+  tell("W!");
+  recapBox = box(lv_scr_act(), 0, 0, W, H, C_BG, 0);
+  lv_obj_move_to_index(recapBox, lv_obj_get_index(ask));  // under a question and the answer's flash
+  lv_obj_add_flag(recapBox, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(recapBox, onRecap, LV_EVENT_CLICKED, NULL);
+  centred(recapBox, 18, W, &lv_font_montserrat_20, C_CLAY, "While you were away");
+  centred(recapBox, 46, W, &lv_font_montserrat_12, C_MUTED, duration(recap.minutes * 60L));
+  lv_obj_t *c = card(recapBox, 8, 70, 304, 134);
+  centred(c, 14, 304, &lv_font_montserrat_20, C_TEXT,
+          recap.tasks == 1 ? String("1 task finished")
+          : recap.tasks    ? String(recap.tasks) + " tasks finished"
+                           : String("No task finished"));
+  centred(c, 40, 304, &lv_font_montserrat_12, C_MUTED, recap.projects);
+  centred(c, 70, 304, &lv_font_montserrat_14, recap.waiting.length() ? C_YELLOW : C_GREEN,
+          recap.waiting.length() ? "Needs you: " + recap.waiting : String("Nothing is waiting for you"));
+  String limit = "Session limit ";
+  if (recap.before >= 0 && recap.before != recap.now) limit += String(recap.before) + "% " LV_SYMBOL_RIGHT " ";
+  if (recap.now >= 0) centred(c, 102, 304, &lv_font_montserrat_14, C_TEXT, limit + String(recap.now) + "%");
+  centred(recapBox, 215, W, &lv_font_montserrat_12, C_MUTED, "Tap to close");
+  directDirty = true;
+}
+
+static void buildUi() {
+  lv_obj_t *scr = lv_scr_act();
   lv_obj_set_style_bg_color(scr, C_BG, 0);
   lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   for (int i = 0; i < PAGE_COUNT; i++) {
@@ -1010,22 +1063,26 @@ static void pollTouch() {
         show(views[PG_STATUS], true);
       }
       quietSince = millis();
-      planting = !blockTouch && !q.active && page == PG_GARDEN && !reading && !garden.planted && today && onPlantButton(x, y);
+      if (recapDue() && !q.active && !flashUntil && !passkey) {  // this touch only opens the recap
+        openRecap();
+        blockTouch = true;
+      }
+      planting = !blockTouch && !covered() && page == PG_GARDEN && !reading && !garden.planted && today && onPlantButton(x, y);
     }
   } else {
     hits = 0;
     if (finger.down && ++misses >= 3) {
       finger.down = false;
       int dx = finger.x - finger.startX, dy = finger.y - finger.startY;
-      if (!blockTouch && !q.active && !flashUntil && abs(dx) > 70 && abs(dx) > 2 * abs(dy)) {
+      if (!blockTouch && !covered() && abs(dx) > 70 && abs(dx) > 2 * abs(dy)) {
         int tab = 0;
         for (int i = 0; i < PAGE_COUNT; i++)
           if (TAB_PAGE[i] == page) tab = i;
         setPage(TAB_PAGE[(tab + (dx < 0 ? 1 : PAGE_COUNT - 1)) % PAGE_COUNT]);
       }
-      if (!blockTouch && !q.active && !flashUntil && page == PG_SAVER && more == MORE_SCENES && abs(dx) < 20 && abs(dy) < 20 && finger.y < VIEW_H)
+      if (!blockTouch && !covered() && page == PG_SAVER && more == MORE_SCENES && abs(dx) < 20 && abs(dy) < 20 && finger.y < VIEW_H)
         nextScene();
-      if (!blockTouch && !q.active && !flashUntil && page == PG_GARDEN && !reading && abs(dx) < 20 && abs(dy) < 20 &&
+      if (!blockTouch && !covered() && page == PG_GARDEN && !reading && abs(dx) < 20 && abs(dy) < 20 &&
           finger.x >= JAR_X - 12 && finger.y >= JAR_Y - 10 && finger.y < VIEW_H)
         openJar(true);
       blockTouch = false;
@@ -1114,8 +1171,8 @@ static void screenshot() {
   Serial.printf("SHOT %d %d\n", W, H);
   lv_obj_invalidate(lv_scr_act());
   lv_refr_now(NULL);
-  if (!q.active && !flashUntil && page == PG_GARDEN && !reading) paintGarden(garden, today, hourNow, gardenHold);
-  if (!q.active && !flashUntil && ((page == PG_SAVER && more == MORE_SCENES) || saverShowing)) paintScene(sceneNow, millis() - sceneStart);
+  if (!covered() && page == PG_GARDEN && !reading) paintGarden(garden, today, hourNow, gardenHold);
+  if (!covered() && ((page == PG_SAVER && more == MORE_SCENES) || saverShowing)) paintScene(sceneNow, millis() - sceneStart);
   shooting = false;
   directDirty = true;
   Serial.println("END");
@@ -1237,6 +1294,19 @@ static void handleLine(const String &line, bool wireless) {
     lv_obj_align(waitedLabel, LV_ALIGN_TOP_RIGHT, -12, 70);
   } else if (p[0] == "SCROLL" && n >= 2) {  // move the Stats page (for screenshots)
     lv_obj_scroll_to_y(views[PG_STATS], p[1].toInt(), LV_ANIM_OFF);
+  } else if (p[0] == "W" && n >= 2) {
+    recap.number = strtoul(p[1].c_str(), NULL, 10);
+    if (n >= 8) {
+      recap.minutes = p[2].toInt();
+      recap.tasks = p[3].toInt();
+      recap.projects = p[4];
+      recap.waiting = p[5];
+      recap.before = p[6].toInt();
+      recap.now = p[7].toInt();
+    }
+  } else if (p[0] == "TOUCH") {  // as if the screen had been touched (for screenshots)
+    if (recapDue()) openRecap();
+    else closeRecap();
   } else if (p[0] == "G" && n >= 4) {
     gardenDate(p[1].toInt(), p[2].toInt(), p[3] == "1");
   } else if (p[0] == "PEEK" && n >= 6) {  // a pretend garden: saves nothing
@@ -1425,6 +1495,7 @@ void loop() {
     fullIn = -1;
     stateSince = quietSince = now;
   }
+  if (passkey) closeRecap();
   // A pairing code must be seen: bring the Bluetooth screen up.
   if (passkey && !(page == PG_SAVER && more == MORE_BLE)) {
     uint32_t open = pairingUntil;
@@ -1492,7 +1563,7 @@ void loop() {
   }
   lv_timer_handler();
 
-  if (!q.active && !flashUntil && ((page == PG_GARDEN && !reading) || (page == PG_SAVER && more == MORE_SCENES) || saverShowing) && now - lastDirect >= 60) {
+  if (!covered() && ((page == PG_GARDEN && !reading) || (page == PG_SAVER && more == MORE_SCENES) || saverShowing) && now - lastDirect >= 60) {
     lastDirect = now;
     bool redraw = directDirty;
     if (redraw) lv_refr_now(NULL);  // let LVGL clear first, then paint over it
