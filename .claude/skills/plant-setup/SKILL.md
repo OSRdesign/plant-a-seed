@@ -42,7 +42,7 @@ Ask before writing, saying it replaces the board's firmware: `flash --port P --b
 For the dongle, ask them to unplug and replug without the button, find the port again (`check`), then `hello`.
 
 Then ask what they see. CYD: a dark screen with a small orange critter and the tabs Claude, PC, Stats, Garden,
-More, right way up and with sensible colours. (Upside down: the BOOT button on the back turns it.) If it is wrong,
+More, right way up and with sensible colours. (Upside down: the BOOT button on the back turns it, or **More > Upside down** once you can reach the screen.) If it is wrong,
 offer `restore --port P --file backup/...`. `hello` reports which screen chip was detected (`screen=ili9341` or
 `screen=st7789`): note it if colours or lines look wrong, other board revisions exist.
 
