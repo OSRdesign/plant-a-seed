@@ -49,6 +49,10 @@ offer `restore --port P --file backup/...`. `hello` reports which screen chip wa
 Dongle only: with a FAT32 microSD card in, run `content` (several minutes).
 
 ## 4. Connect Claude Code
+If `check` shows hooks installed but `points_here` false, Claude Code is using another copy of the project
+(`points_to`). Say which, and ask which copy they want to keep. `connect` from this folder replaces the other
+copy's entries; leaving them is fine too, the screen works either way as long as that folder stays.
+
 Explain, then ask two separate questions:
 1. May the screen **allow or deny** permission requests? Default no. If they are interested, tell them first: they
    must read the screen before approving; for file edits it shows the path, not the change.

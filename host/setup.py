@@ -112,13 +112,22 @@ def cmd_check(_):
         data = json.loads(settings.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
+    sys.path.insert(0, str(HOST))
+    import install
+    installed = install.installed_in(data)
     hooks = json.dumps(data.get("hooks", {}))
-    line = json.dumps(data.get("statusLine"))
+    line = data.get("statusLine")
+    folders = {install.hook_folder(h, installed) for groups in data.get("hooks", {}).values()
+               for group in groups for h in group.get("hooks", [])}
+    folders.add(install.statusline_folder(line, installed))
+    folders = sorted(str(f.parent) for f in folders if f)
     print(json.dumps({
         "python": sys.version.split()[0], "os": sys.platform, "folder": str(ROOT), "missing_packages": missing,
         "serial_devices": boards,
-        "claude": {"hooks_installed": BASE in hooks, "button_can_approve": BASE + "/permission" in hooks,
-                   "status_line": "none" if line == "null" else "ours" if "statusline.py" in line else "someone else's"},
+        "claude": {"hooks_installed": installed, "points_to": folders,
+                   "points_here": folders == [str(ROOT)], "button_can_approve": BASE + "/permission" in hooks,
+                   "status_line": "none" if line is None else
+                                  "ours" if install.statusline_folder(line, installed) else "someone else's"},
         "bridge": bridge_status(), "wireless_key": (HOST / "ble.json").exists(),
     }, indent=2))
 

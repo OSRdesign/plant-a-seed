@@ -5,20 +5,50 @@
     python host/install.py --remove     (combine with --global if installed that way)
     add --no-button to show status only, never answer permission requests
     add --statusline to also send usage limits to the screen (kept if you have your own status line)
+
+Entries left by another copy of the project (moved or downloaded again) are replaced, not kept beside.
 """
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 BASE = "http://127.0.0.1:47653"
-MARKS = (BASE, str(HERE / "hook.py").replace("\\", "/"))
+HOOK = str(HERE / "hook.py").replace("\\", "/")
 
 
-def ours(hook):
-    text = json.dumps(hook).replace("\\\\", "/")
-    return any(m in text for m in MARKS)
+def copy_folder(script, installed):
+    """The host/ folder of the companion copy that this script belongs to, or None if it is not ours."""
+    path = Path(script)
+    if path.parent.name != "host":
+        return None
+    if path.parent == HERE:
+        return path.parent
+    if path.exists():
+        return path.parent if (path.parent / "bridge.py").exists() else None
+    return path.parent if installed else None  # that copy is gone: ours if our other hooks are there
+
+
+def hook_folder(hook, installed):
+    args = hook.get("args") or []
+    if len(args) == 1 and str(args[0]).replace("\\", "/").endswith("/host/hook.py"):
+        return copy_folder(args[0], installed)
+    return None
+
+
+def statusline_folder(current, installed):
+    found = re.search(r'"([^"]+[\\/]host[\\/]statusline\.py)"$', str((current or {}).get("command", "")))
+    return copy_folder(found.group(1), installed) if found else None
+
+
+def installed_in(settings):
+    return BASE in json.dumps(settings.get("hooks", {}))
+
+
+def ours(hook, installed):
+    return str(hook.get("url", "")).startswith(BASE) or hook_folder(hook, installed) is not None
 
 
 def main():
@@ -28,11 +58,12 @@ def main():
     if path.exists():
         shutil.copy(path, path.with_suffix(".json.bak"))
     hooks = settings.get("hooks", {})
+    installed = installed_in(settings)
 
     for event in list(hooks):  # drop earlier companion entries
         groups = []
         for group in hooks[event]:
-            kept = [h for h in group.get("hooks", []) if not ours(h)]
+            kept = [h for h in group.get("hooks", []) if not ours(h, installed)]
             if kept:
                 groups.append({**group, "hooks": kept})
         if groups:
@@ -42,7 +73,7 @@ def main():
 
     if "--remove" not in sys.argv:
         python = sys.executable.replace("\\", "/")
-        command = {"type": "command", "command": python, "args": [MARKS[1]], "timeout": 10}
+        command = {"type": "command", "command": python, "args": [HOOK], "timeout": 10}
         event = {"type": "http", "url": BASE + "/event", "timeout": 3}
         for name in ("SessionStart", "UserPromptSubmit"):
             hooks.setdefault(name, []).append({"hooks": [command]})
@@ -55,7 +86,7 @@ def main():
 
     script = str(HERE / "statusline.py").replace("\\", "/")
     current = settings.get("statusLine")
-    mine = current is not None and script in json.dumps(current)
+    mine = statusline_folder(current, installed) is not None
     if "--remove" in sys.argv:
         if mine:
             del settings["statusLine"]
