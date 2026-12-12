@@ -74,7 +74,21 @@ def pick_cyd_port():
     return found[0].device
 
 
+def lacks_wireless_key(port):
+    """True unless this board's Bluetooth address (flash MAC + 2) already has a key on this computer."""
+    try:
+        sys.path.insert(0, str(ROOT / "host"))
+        import blelink
+        import setup
+        mac = int(setup.identify(port)["mac"].replace(":", ""), 16) + 2
+        have = {int(a.replace(":", ""), 16) for a in blelink.load_boards()}
+        return mac not in have
+    except (SystemExit, Exception):
+        return True
+
+
 def cyd_setup(no_flash):
+    needs_key = True
     setup = ROOT / "host" / "setup.py"
     if not no_flash:
         print("\nPlug the CYD in with its USB cable (no button needed).")
@@ -87,11 +101,14 @@ def cyd_setup(no_flash):
         if not ask("Flash it?"):
             sys.exit("Nothing was changed.")
         run(setup, "flash", "--board", "cyd", "--port", port)
+        needs_key = lacks_wireless_key(port)
     if ask("\nConnect Claude Code, in all your projects?"):
         button = ask("Also let the screen's buttons ALLOW or DENY Claude Code permission requests?", default=False)
         run(setup, "connect", "--statusline", *(["--button"] if button else []))
-    print("\nReady. Start Claude Code and send a prompt. For Bluetooth, pair the board in the computer's\n"
-          "settings, then run: python host/setup.py ble-key (with the board on USB).")
+    print("\nReady. Start Claude Code and send a prompt.")
+    if needs_key:
+        print("For Bluetooth, pair the board in the computer's settings, then run:\n"
+              "python host/setup.py ble-key (with the board on USB).")
 
 
 def main():
