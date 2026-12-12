@@ -3,8 +3,9 @@
     python plant.py              do everything, asking before each change
     python plant.py --no-flash   the board already runs this firmware
     python plant.py --board cyd  skip the question: cyd or dongle
+    python plant.py --classic    dongle: flash the first firmware (no LVGL, no Bluetooth)
 
-Dongle (ESP32-S3): install the Python packages, flash the firmware, draw the
+Dongle (ESP32-S3, LVGL firmware with Bluetooth): install the Python packages, flash the firmware, draw the
 animations, copy them and this whole project to the SD card, connect Claude Code.
 CYD (ESP32-2432S028): install the packages, back up and flash the firmware,
 connect Claude Code with its status line. Bluetooth: `python host/setup.py ble-key`.
@@ -56,9 +57,10 @@ def flash():
     print(f"This replaces whatever firmware is on {port}. The SD card is not erased.")
     if not ask("Flash it?"):
         sys.exit("Nothing was changed.")
+    folder = Path("release") if "--classic" in sys.argv else Path("release") / "dongle-lvgl"
     args = ["-m", "esptool", "--chip", "esp32s3", "--port", port, "--baud", "460800", "write_flash"]
     for address, name in PARTS:
-        args += [address, ROOT / "release" / name]
+        args += [address, ROOT / folder / name]
     run(*args)
     input("\nNow unplug the dongle, plug it back in WITHOUT the button, and press Enter...")
     time.sleep(4)
@@ -134,8 +136,11 @@ def main():
     if ask("\nConnect Claude Code, in all your projects?"):
         button = ask("Also let the dongle's button ALLOW or DENY Claude Code permission requests?", default=False)
         run(ROOT / "host" / "install.py", "--global", *([] if button else ["--no-button"]))
-    print("\nReady. Start Claude Code and send a prompt, then tap the dongle's button four times\n"
-          "and hold it on the garden page to plant your seed.")
+    print("\nReady. Start Claude Code and send a prompt, then tap the dongle's button to reach the\n"
+          "garden page and hold it there to plant your seed.")
+    if "--classic" not in sys.argv:
+        print("For Bluetooth, pair the dongle in the computer's settings, then run:\n"
+              "python host/setup.py ble-key (with the dongle on USB).")
 
 
 if __name__ == "__main__":

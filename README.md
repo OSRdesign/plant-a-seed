@@ -126,7 +126,7 @@ It asks before each change:
 | Step | What happens | By hand |
 |---|---|---|
 | Packages | installs pyserial, psutil, pillow, esptool | `pip install -r requirements.txt` |
-| Flash | writes `release/*.bin`; hold the button while plugging in. **Replaces the dongle's firmware** | `esptool.py write_flash`, offsets in `plant.py` |
+| Flash | writes `release/dongle-lvgl/*.bin` (`--classic`: `release/*.bin`, the first firmware); hold the button while plugging in. **Replaces the dongle's firmware** | `esptool.py write_flash`, offsets in `plant.py` |
 | Draw | renders the animations from code | `python sprites/make_sprites.py`, `python sprites/make_savers.py` |
 | Copy | sends them to the SD card over USB | `python host/upload_sprites.py` |
 | Pack | puts this project on the card, in `/kit` | `python host/pack_card.py` |
@@ -152,8 +152,8 @@ Bluetooth. It reads the same SD card, keeps the same tree and speaks the same pr
 - **Claude:** the critter on a breathing glow in the state colour, the title, scrolling detail, timer, session dots.
 - **Monitor:** RAM and disk bars, CPU and GPU ring gauges, a network sparkline.
 - **Stats:** level, counters, 5-hour and 7-day usage with the forecast, and the day ribbon.
-- **Screensaver:** the SD scenes, or the zen garden (the mascot rakes the sand around its rocks).
-- **Garden:** the same tree as before.
+- **Screensaver:** the five scenes, drawn live on the chip (no SD card needed), or the zen garden (the mascot rakes the sand around its rocks).
+- **Garden:** the same tree, redrawn with round leaves, soft hills, a drifting cloud and the seasons.
 - **Bluetooth:** pairing and the name of the board.
 - A permission card with a ring that fills while you hold, and a "while you were away" summary after a break.
 
@@ -162,7 +162,7 @@ permission answer sent over Bluetooth are not yet tried on the real board.
 
 | Where | Press | Effect |
 |---|---|---|
-| Screensaver page | two taps | what to keep: all the SD scenes in turn, each one, the zen garden, then all again |
+| Screensaver page | two taps | what to keep: all the scenes in turn, each one, the zen garden, then all again |
 | Bluetooth page | two taps | open pairing for two minutes (a six-digit code appears) |
 | Bluetooth page | hold 4 s | forget the computer and erase the wireless key |
 
@@ -217,7 +217,7 @@ It holds the serial port, so stop it before flashing:
 
 ## Change it, or plant it elsewhere
 
-- Animations and scenes are plain drawing code in `sprites/` (dongle) and `firmware-cyd/src/scenes.h` (CYD).
+- Animations and scenes are plain drawing code in `sprites/` (dongle) and `firmware-cyd/src/scenes.h` (CYD) and `firmware-lvgl/src/scenes.h` (LVGL dongle, which also draws its garden with them).
   After changing the critter, `python sprites/make_header.py` rebuilds it for the CYD.
 - Firmware: `cd firmware` (first dongle firmware) or `cd firmware-lvgl` (LVGL and Bluetooth), then `pio run -t upload`
   ([PlatformIO](https://platformio.org)). The CYD's is `firmware-cyd`. Copy new `.bin` files to the matching `release/` folder.

@@ -58,6 +58,8 @@ static uint8_t rotation = 3;
 #include "../../firmware-cyd/src/ble.h"
 #include "../../firmware/src/garden.h"
 #include "zen.h"
+#include "scenes.h"
+#include "garden_art.h"
 
 // ---------------------------------------------------------------- state
 
@@ -115,14 +117,12 @@ static uint32_t holdStart = 0, flashUntil = 0, gardenHold = 0;
 static bool armed = false;
 static uint32_t pressedAt = 0, tapAt = 0;
 
-// Screensaver scenes are streamed from the SD card (/anim/saverN.anm).
+// Screensaver scenes are drawn live (scenes.h), 5 of them, plus the zen garden.
 static const uint32_t SAVER_AFTER = 30000, SCENE_TIME = 24000;
-static File saverFile;
-static const int ZEN_ID = 100;  // what is kept: -1 the SD scenes in turn, 0.. one of them, ZEN_ID the zen garden
+static const int ZEN_ID = 100;  // what is kept: -1 the scenes in turn, 0.. one of them, ZEN_ID the zen garden
 static int saverChoice = -1, saverCount = 0, saverScene = -1, saverFrame = -1, saverNext = 0;
 static uint32_t tagUntil = 0;
 static LGFX_Sprite *zenCanvas = nullptr;
-static uint8_t saverHead[8];
 static uint32_t sceneStart = 0;
 static bool saverShowing = false;
 
@@ -239,16 +239,13 @@ static void slide(lv_obj_t *o, int from, int to, bool hideAtEnd) {
 
 // ---------------------------------------------------------------- animations (SD card)
 
-static String saverPath(int n) { return String("/anim/saver") + n + ".anm"; }
 static void closeSaver() {
-  if (saverFile) saverFile.close();
   saverScene = saverFrame = -1;
 }
 
 static int loadAnims() {
   closeSaver();
-  saverCount = 0;
-  while (sdOk && saverCount < 20 && SD_MMC.exists(saverPath(saverCount))) saverCount++;
+  saverCount = SCENE_COUNT;
   int n = 0;
   for (int i = 0; i < ANIM_COUNT; i++) {
     Anim &a = anims[i];
@@ -752,18 +749,7 @@ static void updateBluetooth() {
                            : String("2 taps: pair  hold 4s: forget"));
 }
 
-// ---------------------------------------------------------------- screensaver (SD scenes)
-
-static bool openScene(int scene) {
-  closeSaver();
-  saverFile = SD_MMC.open(saverPath(scene));
-  if (!saverFile || saverFile.read(saverHead, 8) != 8 || memcmp(saverHead, "ANM1", 4) != 0 || saverHead[4] != W ||
-      saverHead[5] != H || !saverHead[6] || !saverHead[7])
-    return false;
-  saverScene = scene;
-  sceneStart = millis();
-  return true;
-}
+// ---------------------------------------------------------------- screensaver (live scenes)
 
 static void showTag(const String &s) {
   put(saverTagLabel, s);
@@ -784,43 +770,50 @@ static void cycleSaverChoice() {
   showTag(choiceName(saverChoice));
 }
 
-static bool paintZen() {
-  if (!zenReady()) return false;
+static LGFX_Sprite *liveCanvas() {  // 160x80, made the first time the screensaver is shown
   if (!zenCanvas) {
     zenCanvas = new LGFX_Sprite(&lcd);
     zenCanvas->setColorDepth(16);
     if (!zenCanvas->createSprite(W, H)) {
       delete zenCanvas;
       zenCanvas = nullptr;
-      return false;
     }
   }
-  zenTick();
-  drawZen(*zenCanvas);
+  return zenCanvas;
+}
+
+static void showCanvas() {
   memcpy(saverBuf, zenCanvas->getBuffer(), W * H * 2);  // the sprite already holds the bytes in LVGL's order
-  closeSaver();
   lv_img_cache_invalidate_src(&saverDsc);
   lv_obj_invalidate(saverImg);
+}
+
+static bool paintZen() {
+  if (!zenReady() || !liveCanvas()) return false;
+  zenTick();
+  drawZen(*zenCanvas);
+  closeSaver();
+  showCanvas();
   return true;
 }
 
 static bool paintSaver() {
+  static uint32_t lastDrawn = 0;
   if (!saverBuf) return false;
   if (saverChoice == ZEN_ID && paintZen()) return true;
-  if (!saverCount) return false;
+  if (!liveCanvas()) return false;
   int kept = saverChoice >= 0 && saverChoice < saverCount ? saverChoice : -1;
-  if (kept >= 0 ? saverScene != kept && !openScene(kept)
-                : (saverScene < 0 || millis() - sceneStart >= SCENE_TIME) && !openScene(saverNext++ % saverCount))
-    return false;
-  int frame = (millis() - sceneStart) / (saverHead[7] * 10) % saverHead[6];
-  if (frame != saverFrame) {
-    const size_t size = W * H * 2;
-    if (!saverFile.seek(8 + frame * size) || saverFile.read((uint8_t *)saverBuf, size) != size) return false;
-    for (int i = 0; i < W * H; i++) saverBuf[i] = __builtin_bswap16(saverBuf[i]);
-    saverFrame = frame;
-    lv_img_cache_invalidate_src(&saverDsc);
-    lv_obj_invalidate(saverImg);
+  int want = kept >= 0 ? kept : saverScene < 0 || millis() - sceneStart >= SCENE_TIME ? saverNext++ % saverCount : saverScene;
+  if (want != saverScene) {
+    saverScene = want;
+    saverFrame = -1;
+    sceneStart = millis();
   }
+  if (saverFrame >= 0 && millis() - lastDrawn < 60) return true;  // about 16 pictures a second
+  lastDrawn = millis();
+  saverFrame = 0;
+  drawScene(*zenCanvas, saverScene, millis() - sceneStart);
+  showCanvas();
   return true;
 }
 
@@ -1006,7 +999,7 @@ static void dumpCanvas() {
   }
 }
 
-static void paintGardenNow() { drawGarden(garden, today, hourNow, gardenHold); }
+static void paintGardenNow() { paintGarden(garden, today, hourNow, gardenHold); }
 
 static void handleLine(const String &line, bool wireless) {
   String p[12];
@@ -1086,7 +1079,7 @@ static void handleLine(const String &line, bool wireless) {
     pretend.days = p[1].toInt();
     pretend.trees = p[5].toInt();
     canvas.fillScreen(TFT_BLACK);
-    drawGarden(pretend, 20270000 + p[2].toInt() * 100 + p[3].toInt(), p[4].toInt(), 0);
+    paintGarden(pretend, 20270000 + p[2].toInt() * 100 + p[3].toInt(), p[4].toInt(), 0);
     dumpCanvas();
   } else if (p[0] == "LETTER") {
     Serial.print(LETTER);
