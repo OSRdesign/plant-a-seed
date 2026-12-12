@@ -3,7 +3,8 @@
 A tiny USB dongle that keeps you company while you work with [Claude Code](https://claude.com/claude-code),
 and holds a tree that grows with the days you spend there. [Where it comes from](SEED.md).
 
-It also runs on the **[CYD touch screen](#on-a-cyd-esp32-2432s028)**, with or without a cable.
+It also runs on the **[CYD touch screen](#on-a-cyd-esp32-2432s028)**, with or without a cable. The dongle has two firmwares:
+the first one (`firmware/`) and a newer one built on LVGL, with Bluetooth ([see below](#dongle-with-lvgl-and-bluetooth)).
 
 <p align="center"><img src="docs/wish.gif" alt="The gardener plants a seed and stays through the seasons"></p>
 
@@ -143,15 +144,43 @@ Claude Code with the status line. For Bluetooth, pair the board in the computer'
 `python host/setup.py ble-key` once with it on USB. To rebuild the binaries: `pio run -d firmware-cyd`, then copy
 `bootloader.bin`, `partitions.bin` and `firmware.bin` from `firmware-cyd/.pio/build/cyd/` to `release/cyd/`.
 
-### Dongle with the LVGL interface and Bluetooth (new)
+## Dongle with LVGL and Bluetooth
 
-`firmware-lvgl/` is the dongle firmware rebuilt on LVGL, the same toolkit as the CYD: animated gauges, a day ribbon,
-usage bars, a permission card with a hold-to-allow ring, and a Bluetooth page (two taps: pair, hold 4 s: forget).
-It keeps the same SD card and the same tree. Flash it with
-`python host/setup.py flash --board dongle-lvgl --port COMx` (hold the button while plugging in if the port is missing),
-then `python host/setup.py ble-key` once, and pair it in the computer's Bluetooth settings. Build it yourself with
-`pio run -d firmware-lvgl`. On the screensaver page, two taps choose what to keep: all the SD scenes in turn, one of them, or the zen garden
-(the mascot rakes the sand around its rocks, 160x80 version of the CYD's). Left out on purpose: the notes jar and the brake.
+`firmware-lvgl/` rebuilds the dongle's screens on [LVGL](https://lvgl.io), the toolkit the CYD uses, and adds
+Bluetooth. It reads the same SD card, keeps the same tree and speaks the same protocol, so the computer side is the same.
+
+- **Claude:** the critter on a breathing glow in the state colour, the title, scrolling detail, timer, session dots.
+- **Monitor:** RAM and disk bars, CPU and GPU ring gauges, a network sparkline.
+- **Stats:** level, counters, 5-hour and 7-day usage with the forecast, and the day ribbon.
+- **Screensaver:** the SD scenes, or the zen garden (the mascot rakes the sand around its rocks).
+- **Garden:** the same tree as before.
+- **Bluetooth:** pairing and the name of the board.
+- A permission card with a ring that fills while you hold, and a "while you were away" summary after a break.
+
+Left out on purpose: the notes jar, the brake and night dimming. Tried on one dongle; the button gestures and a
+permission answer sent over Bluetooth are not yet tried on the real board.
+
+| Where | Press | Effect |
+|---|---|---|
+| Screensaver page | two taps | what to keep: all the SD scenes in turn, each one, the zen garden, then all again |
+| Bluetooth page | two taps | open pairing for two minutes (a six-digit code appears) |
+| Bluetooth page | hold 4 s | forget the computer and erase the wireless key |
+
+The other presses are in [The button](#the-button).
+
+**Set it up.** Flash `release/dongle-lvgl` (hold the button while plugging in if the port is missing):
+
+    python host/setup.py backup --port COMx
+    python host/setup.py flash --board dongle-lvgl --port COMx
+
+The tree and the SD card are not touched. Unplug and replug without the button. Then, once per board:
+
+    python host/setup.py ble-key
+
+and, on the board, tap to the Bluetooth page and tap twice. In the computer's Bluetooth settings add the device
+named `Plant-a-seed XXXX` (shown at the top of that page) and type the code. Check with
+`python host/setup.py ble-test`, then power the dongle from a charger. If you ever hold the button for 4 seconds on
+the Bluetooth page, run `ble-key` again. Build it yourself with `pio run -d firmware-lvgl`.
 
 ## The button
 
@@ -163,6 +192,8 @@ then `python host/setup.py ble-key` once, and pair it in the computer's Bluetoot
 | Empty garden | hold 1.5 s | plant |
 | Otherwise | tap | next page: Claude, monitor, stats, screensaver, garden |
 | Otherwise | hold 1.5 s | flip the screen |
+
+On the LVGL dongle the screensaver and Bluetooth pages also use two taps (above), so a single tap there waits a third of a second.
 
 ## Before you let the button approve things
 
@@ -188,8 +219,9 @@ It holds the serial port, so stop it before flashing:
 
 - Animations and scenes are plain drawing code in `sprites/` (dongle) and `firmware-cyd/src/scenes.h` (CYD).
   After changing the critter, `python sprites/make_header.py` rebuilds it for the CYD.
-- Firmware: `cd firmware`, then `pio run -t upload` ([PlatformIO](https://platformio.org)).
-- Another board: the screen pins and offsets are at the top of `firmware/src/main.cpp`, the SD pins in
+- Firmware: `cd firmware` (first dongle firmware) or `cd firmware-lvgl` (LVGL and Bluetooth), then `pio run -t upload`
+  ([PlatformIO](https://platformio.org)). The CYD's is `firmware-cyd`. Copy new `.bin` files to the matching `release/` folder.
+- Another board: the screen pins and offsets are at the top of `firmware/src/main.cpp` (and `firmware-lvgl/src/main.cpp`), the SD pins in
   `mountSd()`, the button in `BUTTON`. Layouts assume 160x80. Ports to other hardware are welcome:
   every one is another place for a seed.
 

@@ -38,7 +38,8 @@ Run `identify --port P`. Expected: CYD = ESP32, 4 MB; dongle = ESP32-S3, 16 MB. 
 Recommend a backup of what is on the board now (a few minutes; longer for 16 MB): `backup --port P`.
 Skip only if they say so, or the board already runs this firmware (`hello --port P` answers).
 
-Ask before writing, saying it replaces the board's firmware: `flash --port P --board cyd|dongle`.
+Ask before writing, saying it replaces the board's firmware: `flash --port P --board cyd|dongle|dongle-lvgl`. For the dongle ask which firmware: `dongle-lvgl` (new screens and
+Bluetooth, tried on one board) or `dongle` (the first one, no Bluetooth).
 For the dongle, ask them to unplug and replug without the button, find the port again (`check`), then `hello`.
 
 Then ask what they see. CYD: a dark screen with a small orange critter and the tabs Claude, PC, Stats, Garden,
@@ -72,13 +73,15 @@ Run `connect` with `--button`, `--statusline` and/or `--notes` as answered. A ba
    button may approve.
 5. If usage was enabled: it appears on Stats after your next reply. Ask them to check.
 
-## 6. Bluetooth (CYD only, optional)
+## 6. Bluetooth (CYD or `dongle-lvgl`, optional)
 Ask if they want it. The board still needs power from a charger or power bank. With the board on USB:
 1. `ble-key`.
-2. They tap **More > Bluetooth > Pair a computer** on the board (open for two minutes), then on the computer add a
+2. CYD: they tap **More > Bluetooth > Pair a computer** on the board. Dongle: they tap to the Bluetooth page and tap
+   twice. Either way it is open for two minutes. Then on the computer add a
    Bluetooth device named **Plant-a-seed XXXX** (the exact name is at the top of that page on the board) and type the six digits shown on the board. Not listed on Windows:
    Bluetooth settings, Devices, "Bluetooth devices discovery" = Advanced.
-3. `ble-test` must succeed. "Hold to forget" on the board erases its key too: after using it, do step 1 again.
+3. `ble-test` must succeed. "Hold to forget" on the board (dongle: hold 4 seconds on the Bluetooth page) erases its key
+   too: after using it, do step 1 again.
 
 Several boards can be set up on one computer: repeat these steps with each (each gets its own key, nothing is
 lost for the others). Whichever is powered is used. `check` lists them; `ble-forget --board NAME` removes one.
@@ -91,4 +94,5 @@ Summarise what was verified and what was skipped. Tell them:
 - **The garden is theirs to plant:** Garden tab (dongle: tap the button until the garden), then hold. It grows one
   step for each day they send a prompt. Never plant it for them.
 - CYD: More holds the scenes, Bluetooth, the back light and brightness.
+- `dongle-lvgl`: two taps on the screensaver page choose the scene to keep (all, one, or the zen garden).
 - Uninstall: `python host/install.py --global --remove`.
