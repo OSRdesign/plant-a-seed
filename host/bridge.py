@@ -37,6 +37,7 @@ link = None               # serial port
 sessions = {}             # session_id -> {state, title, detail, at}
 projects = {}             # session_id -> folder name first seen (later cwds may be subfolders)
 question = None           # {id, event, answer, session}
+shown = None              # a question a display-only board shows while you answer on the PC: {id, session}
 watching = False          # is the monitor page on screen?
 own = {}                  # session_id -> what the session itself (not its subagents) is doing
 crew = {}                 # session_id -> {agent_id: what that subagent is doing}
@@ -285,7 +286,7 @@ def on_context(p):
 
 
 def on_event(p):
-    global visited
+    global visited, shown
     event, sid = p.get("hook_event_name"), p.get("session_id", "?")
     with lock:
         if event == "UserPromptSubmit" and sid != "demo":
@@ -297,6 +298,10 @@ def on_event(p):
                                                                  "UserPromptSubmit", "SessionEnd"):
             send("X", question["id"])  # it was answered somewhere else
             question["event"].set()
+        if shown and shown["session"] == sid and event in ("Stop", "PostToolUse", "PostToolUseFailure",
+                                                           "UserPromptSubmit", "SessionEnd"):
+            send("X", shown["id"])  # answered on the PC: take the card off the display
+            shown = None
         stop = brake(p, event, sid)
         if stop:
             refresh()
@@ -347,7 +352,7 @@ def on_event(p):
 
 def on_permission(p):
     """Return the hook's JSON answer, or {} to let the normal dialog appear."""
-    global question
+    global question, shown
     tool, data = p.get("tool_name", ""), p.get("tool_input") or {}
     if p.get("session_id", "?") in braked:
         return {"hookSpecificOutput": {"hookEventName": "PermissionRequest",
@@ -374,6 +379,8 @@ def on_permission(p):
             if answer in ("allow", "deny"):
                 stats[answer] += 1
                 save_stats()
+            elif answer == "show":  # a display-only board: the card stays up until the PC dialog is answered
+                shown = q
             else:
                 send("X", q["id"])
             refresh()
@@ -438,7 +445,7 @@ def serial_loop():
             if len(parts) == 3 and parts[0] == "D" and question and parts[1] == question["id"]:
                 question["answer"] = parts[2]
                 question["event"].set()
-                if parts[2] != "pc":  # "pc" is also what a timeout sends
+                if parts[2] not in ("pc", "show"):  # "pc" is also what a timeout sends
                     away.user()
             if parts == ["B"]:
                 away.user()

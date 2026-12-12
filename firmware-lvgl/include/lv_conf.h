@@ -12,6 +12,9 @@
 #define LV_TICK_CUSTOM_INCLUDE "Arduino.h"
 #define LV_TICK_CUSTOM_SYS_TIME_EXPR (millis())
 
+// Paths, URLs and commands wrap after these too, not in the middle of a word.
+#define LV_TXT_BREAK_CHARS " ,.;:-_/\\|&?=)]}"
+
 #define LV_FONT_MONTSERRAT_10 1
 #define LV_FONT_MONTSERRAT_12 1
 #define LV_FONT_MONTSERRAT_14 1

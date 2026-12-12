@@ -28,7 +28,8 @@ Tested: Windows 11. macOS and Linux are untried: say so. Bluetooth is only known
 Ask which one: **CYD** (2.8" touch screen) or **dongle** (0.96" screen, one button, SD card). Ask them to plug in
 only that one. Run `check` and pick the port.
 - No serial device: try another cable (many only charge). A CYD may need the CH340 USB driver.
-- Dongle: they must hold its button **while** plugging it in to flash.
+- Dongle: they must hold its button **while** plugging it in to flash. The `dongle-lvgl` firmware is a display only: it shows
+  progress and stats, and draws attention (a card and a flashing bar) when Claude needs them. It never answers permissions.
 - CYD: both versions (one micro-USB port, or two USB ports) use the same firmware, which detects the screen
   itself. On a two-port board either port works; if the computer sees nothing, try the other one or a USB-A cable.
 
@@ -57,6 +58,8 @@ copy's entries; leaving them is fine too, the screen works either way as long as
 Explain, then ask each question separately:
 1. May the screen **allow or deny** permission requests? Default no. If they are interested, tell them first: they
    must read the screen before approving; for file edits it shows the path, not the change.
+   `dongle-lvgl` cannot answer: for it the question is "show on the dongle what Claude is asking for?" (default yes;
+   you still answer on the computer). Either way the answer is `--button`.
 2. CYD only: show plan usage (Claude Pro or Max)? It sets Claude Code's status line. An existing one is left alone.
 3. CYD only: may Claude leave short notes in a jar on the screen? Default no. Each new session is then told about
    the jar, and a note shows in the terminal too, as a last line starting `Jar note:`.
@@ -67,21 +70,27 @@ Run `connect` with `--button`, `--statusline` and/or `--notes` as answered. A ba
 1. `status` must report a link.
 2. `demo`, then ask whether they saw the screen go through Hello, Coding, Searching, Running, Done.
 3. CYD: ask them to tap the tabs and swipe.
-4. Touch or button: tell them a **harmless test question** will appear and what to do (CYD: hold "Hold to allow";
-   dongle: hold the button), then run `ask-test`. It must report `allow`. Do it again for deny (CYD: tap Deny;
-   dongle: double tap). If a permission prompt of your own appears on the screen first, that is expected when the
-   button may approve.
+4. CYD (touch): tell them a **harmless test question** will appear and to hold "Hold to allow", then run `ask-test`.
+   It must report `allow`. Do it again for deny (tap Deny). If a permission prompt of your own appears on the
+   screen first, that is expected when the button may approve.
+   `dongle-lvgl` only displays, so there is nothing to answer there: run `ask-test` and ask whether a card
+   "? Bash ... answer on the PC" flashed on the dongle (it clears at once, because the computer's own dialog
+   takes over; the report says `none`, which is right). The dongle never allows or denies anything.
 5. If usage was enabled: it appears on Stats after your next reply. Ask them to check.
 
 ## 6. Bluetooth (CYD or `dongle-lvgl`, optional)
-Ask if they want it. The board still needs power from a charger or power bank. With the board on USB:
-1. `ble-key`.
-2. CYD: they tap **More > Bluetooth > Pair a computer** on the board. Dongle: they tap to the Bluetooth page and tap
-   twice. Either way it is open for two minutes. Then on the computer add a
-   Bluetooth device named **Plant-a-seed XXXX** (the exact name is at the top of that page on the board) and type the six digits shown on the board. Not listed on Windows:
+Offer it right after flashing the dongle: it is the last step of `plant.py` too. Ask if they want it. The board still
+needs power from a charger or power bank. With the board on USB:
+- **Dongle:** `ble-pair` does the key and opens pairing for two minutes (the dongle jumps to its Bluetooth page). The
+  dongle has no pairing buttons: everything is done from here. If the bridge restarts and the dongle shows
+  "Not connected" instead of "Pairing...", run `ble-pair` again.
+- **CYD:** `ble-key`, then they tap **More > Bluetooth > Pair a computer** on the board.
+1. Then on the computer they add a Bluetooth device named **Plant-a-seed XXXX** (the exact name is at the top of the
+   board's Bluetooth page) and type the six digits shown on the board. Not listed on Windows:
    Bluetooth settings, Devices, "Bluetooth devices discovery" = Advanced.
-3. `ble-test` must succeed. "Hold to forget" on the board (dongle: hold 4 seconds on the Bluetooth page) erases its key
-   too: after using it, do step 1 again.
+2. `ble-test` must succeed.
+3. To start over: dongle `ble-reset` (it forgets its computers and key, and so does this computer; also remove it in the
+   computer's Bluetooth settings), then `ble-pair`. CYD: "Hold to forget" on the board erases its key: do `ble-key` again.
 
 Several boards can be set up on one computer: repeat these steps with each (each gets its own key, nothing is
 lost for the others). Whichever is powered is used. `check` lists them; `ble-forget --board NAME` removes one.
@@ -91,8 +100,9 @@ lost for the others). Whichever is powered is used. `check` lists them; `ble-for
 ## 7. Finish
 Summarise what was verified and what was skipped. Tell them:
 - The bridge starts by itself with Claude Code.
-- **The garden is theirs to plant:** Garden tab (dongle: tap the button until the garden), then hold. It grows one
+- **The garden is theirs to plant:** Garden tab (dongle: tap the button until the garden, then hold 1.5 s). It grows one
   step for each day they send a prompt. Never plant it for them.
 - CYD: More holds the scenes, Bluetooth, the back light and brightness.
-- `dongle-lvgl`: two taps on the screensaver page choose the scene to keep (all, one, or the zen garden).
+- `dongle-lvgl`: one button only: tap = next page (or wake), hold 1.5 s = next orientation of four (landscape, portrait, and both upside down; the board restarts, which takes about two seconds). Tell them this at the end of the setup: the USB port decides which way is easier to read. The screensaver choice is
+  `saver all|1..5|zen` with the dongle on USB.
 - Uninstall: `python host/install.py --global --remove`.

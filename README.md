@@ -24,8 +24,8 @@ folder and type `/plant-setup`. The same steps by hand are described below.
 ![Companion screens](docs/companion.png)
 
 - **Companion.** An animated critter shows what Claude Code is doing: thinking, coding, searching, running, done.
-- **Approve with the button** (optional). Permission requests appear on the screen.
-- **PC monitor.** Free memory and disk space, CPU, NVIDIA GPU, network.
+- **Approve with the button** (optional, CYD or the first dongle firmware). Permission requests appear on the screen. The LVGL dongle only shows them and draws your attention; you answer on the computer.
+- **PC monitor.** Free memory, free disk space, CPU and GPU load, in four big tiles.
 - **Screensaver.** Five little scenes.
 
 ![Scenes](docs/scenes.gif)
@@ -150,39 +150,51 @@ Claude Code with the status line. For Bluetooth, pair the board in the computer'
 Bluetooth. It reads the same SD card, keeps the same tree and speaks the same protocol, so the computer side is the same.
 
 - **Claude:** the critter on a breathing glow in the state colour, the title, scrolling detail, timer, session dots.
-- **Monitor:** RAM and disk bars, CPU and GPU ring gauges, a network sparkline.
-- **Stats:** level, counters, 5-hour and 7-day usage with the forecast, and the day ribbon.
+- **Monitor:** four big numbers in four tiles: free RAM, free disk, CPU load, GPU load (no graph, no network). A tall bar on the left of each tile fills as it gets worse; the number turns yellow then red (free below 25 % / 10 %, load from 70 % / 90 %).
+- **Stats:** only the two plan limits, 5 hours and 7 days, as big percentages with a bar (yellow from 75 %, red from 90 %), when the 5-hour window resets and when the week will be full.
 - **Screensaver:** the five scenes, drawn live on the chip (no SD card needed), or the zen garden (the mascot rakes the sand around its rocks).
 - **Garden:** the same tree, redrawn with round leaves, soft hills, a drifting cloud and the seasons.
-- **Bluetooth:** pairing and the name of the board.
-- A permission card with a ring that fills while you hold, and a "while you were away" summary after a break.
+- **Bluetooth:** the name of the board and whether a computer is connected.
+- **Attention:** when Claude needs you, a card takes over the screen with a flashing bar and what is being asked
+  ("? Bash", the command). A "while you were away" summary follows a break.
 
-Left out on purpose: the notes jar, the brake and night dimming. Tried on one dongle; the button gestures and a
-permission answer sent over Bluetooth are not yet tried on the real board.
+**Four ways up.** Depending on which USB port the dongle sits in, the screen may be easier to read upright: every page has a portrait layout (80x160) as well as the landscape one, and the screensaver scenes, the zen garden and the garden show a window of their picture with extra sky and ground.
 
-| Where | Press | Effect |
-|---|---|---|
-| Screensaver page | two taps | what to keep: all the scenes in turn, each one, the zen garden, then all again |
-| Bluetooth page | two taps | open pairing for two minutes (a six-digit code appears) |
-| Bluetooth page | hold 4 s | forget the computer and erase the wireless key |
+**A display, not a controller.** One button on the back is fine for a passing tap, not for approving things or for
+setup, so the LVGL dongle never answers Claude: it shows progress and stats, and draws attention only when you are
+needed. You answer on the computer (or on a CYD). Setup is done from the computer too. The notes jar, the brake and
+night dimming are left out on purpose.
 
-The other presses are in [The button](#the-button).
+| Press | Effect |
+|---|---|
+| tap | next page: Claude, monitor, stats, screensaver, garden, Bluetooth (the first tap after a break shows the summary; on a card or the screensaver it only dismisses it) |
+| hold 1.5 s | plant the first seed (empty garden page); anywhere else turn the screen to the next of the four ways up (landscape, portrait, landscape upside down, portrait upside down). The board restarts to lay the pages out again, which takes about two seconds |
 
-**Set it up.** Flash `release/dongle-lvgl` (hold the button while plugging in if the port is missing):
+From the computer, with the dongle on USB:
+
+| Command | Effect |
+|---|---|
+| `python host/setup.py ble-pair` | give the dongle a wireless key and open pairing for two minutes (it shows a six-digit code) |
+| `python host/setup.py ble-reset` | the dongle forgets its paired computers and the key; so does this computer |
+| `python host/setup.py saver all\|1..5\|zen` | what the screensaver keeps |
+
+**Set it up.** `python plant.py` does all of it: it flashes `release/dongle-lvgl` (hold the button while plugging in),
+copies the content, connects Claude Code (answering "show what Claude asks" adds the card) and then offers Bluetooth
+pairing. By hand:
 
     python host/setup.py backup --port COMx
     python host/setup.py flash --board dongle-lvgl --port COMx
 
-The tree and the SD card are not touched. Unplug and replug without the button. Then, once per board:
+The tree and the SD card are not touched. Unplug and replug without the button, then:
 
-    python host/setup.py ble-key
+    python host/setup.py ble-pair
 
-and, on the board, tap to the Bluetooth page and tap twice. In the computer's Bluetooth settings add the device
-named `Plant-a-seed XXXX` (shown at the top of that page) and type the code. Check with
-`python host/setup.py ble-test`, then power the dongle from a charger. If you ever hold the button for 4 seconds on
-the Bluetooth page, run `ble-key` again. Build it yourself with `pio run -d firmware-lvgl`.
+In the computer's Bluetooth settings add the device named `Plant-a-seed XXXX` (shown on the dongle's Bluetooth page) and
+type the code. Check with `python host/setup.py ble-test`, then power the dongle from a charger. If the dongle shows
+"Not connected" instead of "Pairing..." (the program that talks to it restarted), run `ble-pair` again. Claude can walk
+you through all of this: the plant-setup skill covers it. Build it yourself with `pio run -d firmware-lvgl`.
 
-## The button
+## The button (first dongle firmware, `--classic`)
 
 | When | Press | Effect |
 |---|---|---|
@@ -193,7 +205,7 @@ the Bluetooth page, run `ble-key` again. Build it yourself with `pio run -d firm
 | Otherwise | tap | next page: Claude, monitor, stats, screensaver, garden |
 | Otherwise | hold 1.5 s | flip the screen |
 
-On the LVGL dongle the screensaver and Bluetooth pages also use two taps (above), so a single tap there waits a third of a second.
+The LVGL dongle only has the tap and the hold (above). The CYD keeps its touch screen for answering.
 
 ## Before you let the button approve things
 

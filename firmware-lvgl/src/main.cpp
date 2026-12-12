@@ -4,8 +4,9 @@
 // needs no change. Understood here:
 //   ?   S state title detail sessions   T done tools allowed denied   P id tool text allowable seconds   X id
 //   M ... (PC monitor)   U ... (usage)   F fullAt secs   R workMin waitMin strip slot   W number [...]   G date hour visited
-//   PAGE n | PAGE? | SHOT | PEEK | LETTER | PUT name size | RELOAD | AUTH nonce | KEY hex
-// The dongle answers a question with  D id allow|deny|pc [signature]  and reports the visible page with  V name.
+//   PAGE n | PAGE? | SHOT | PEEK | LETTER | PUT name size | RELOAD | AUTH nonce | KEY hex | PAIR | FORGET | SAVER n
+// This board only displays: it never answers a permission question. On P it shows the card and says  D id show
+// (so the PC opens its own dialog at once); X id clears it. It reports the visible page with  V name.
 #include <Arduino.h>
 #include <Preferences.h>
 #include <SD_MMC.h>
@@ -51,9 +52,13 @@ static Panel lcd;
 static LGFX_Sprite canvas(&lcd);  // the garden is drawn here (garden.h), then shown by LVGL
 static Preferences prefs;
 static const int BUTTON = 0;
-static const int W = 160, H = 80;
+// The screen is 160x80 on its side (rotation 1 and 3) or 80x160 upright (0 and 2). The page layouts are built
+// once at start for the chosen way up: a long press picks the next one and restarts the board.
+static int W = 160, H = 80;
+static bool portrait = false;
+static const int PIXELS = 160 * 80;
 static bool sdOk = false;
-static uint8_t rotation = 3;
+static uint8_t rotation = 3;  // 0..3, quarter turns
 
 #include "../../firmware-cyd/src/ble.h"
 #include "../../firmware/src/garden.h"
@@ -97,6 +102,7 @@ static struct {
 } pc;
 static struct {
   int sPct = -1, sSecs = -1, wPct = -1;
+  String wWhen;
 } usage;
 static String fullAt;
 static long fullIn = -1;
@@ -108,14 +114,13 @@ static struct {
   String projects, waiting;
 } recap;
 
-struct Question {
-  bool active = false, allowable = false;
+struct Question {  // what Claude is asking, shown to get your attention: it is answered on the PC
+  bool active = false;
   String id, tool, text;
-  uint32_t start = 0, timeout = 20000;
+  uint32_t start = 0;
 } q;
-static uint32_t holdStart = 0, flashUntil = 0, gardenHold = 0;
-static bool armed = false;
-static uint32_t pressedAt = 0, tapAt = 0;
+static const uint32_t ASK_SHOWN = 600000;  // a card nobody cleared goes away after ten minutes
+static uint32_t gardenHold = 0, pressedAt = 0;
 
 // Screensaver scenes are drawn live (scenes.h), 5 of them, plus the zen garden.
 static const uint32_t SAVER_AFTER = 30000, SCENE_TIME = 24000;
@@ -140,6 +145,12 @@ static String duration(long secs) {
   if (secs < 0) return "--";
   if (secs < 3600) return String(secs / 60) + " min";
   return String(secs / 3600) + " h " + String(secs % 3600 / 60) + " min";
+}
+
+static String shortSpan(long secs) {  // 95 -> "1m", 8100 -> "2h15", 200000 -> "2d8h"
+  if (secs >= 86400) return String(secs / 86400) + "d" + String(secs % 86400 / 3600) + "h";
+  if (secs >= 3600) return String(secs / 3600) + "h" + String(secs % 3600 / 60 < 10 ? "0" : "") + String(secs % 3600 / 60);
+  return String(max(secs / 60, 1L)) + "m";
 }
 
 // ---------------------------------------------------------------- widgets
@@ -289,18 +300,18 @@ static lv_obj_t *views[PAGE_COUNT];
 static lv_obj_t *topLayer;  // question, answer flash, recap, screensaver
 
 // Status
-static const int LINE = 11, DETAIL_H = 3 * LINE + 1, ASK_H = 3 * LINE + 1;  // clip boxes hold whole lines
+static const int LINE = 11;  // clip boxes hold whole lines
+static int DETAIL_LINES = 3, ASK_LINES = 3, DETAIL_H = 3 * LINE + 1, ASK_H = 3 * LINE + 1;
 static lv_obj_t *glow, *critter, *titleLabel, *detailBox, *detailLabel, *timeLabel, *dots[6], *activity;
 static lv_color_t critterBuf[64 * 64];
 static lv_img_dsc_t critterDsc;
 static int critterShown = -1;
 
 // Monitor
-static lv_obj_t *monLabel[2], *monValue[2], *monBar[2], *cpuRing, *gpuRing, *cpuText, *gpuText, *netText, *netChart, *noData;
-static lv_chart_series_t *netSeries;
+static lv_obj_t *monTile[4], *monTitle[4], *monUnit[4], *monValue[4], *monBar[4], *noData;
 
 // Stats
-static lv_obj_t *levelLabel, *levelBar, *tile[3], *useBar[2], *useText[2], *ribbon, *workText;
+static lv_obj_t *usePct[2], *useName[2], *useDetail[2], *useBar[2];
 
 // Garden / saver
 static lv_obj_t *gardenImg, *saverImg, *saverNone, *saverTag, *saverTagLabel;
@@ -308,10 +319,10 @@ static lv_img_dsc_t gardenDsc, saverDsc;
 static uint16_t *saverBuf = nullptr;
 
 // Bluetooth
-static lv_obj_t *btState, *btName, *btCount, *btHelp, *btCode, *btForget;
+static lv_obj_t *btState, *btName, *btCount, *btHelp, *btCode;
 
 // Overlays
-static lv_obj_t *ask, *askTool, *askText, *askHold, *askLeft, *askHint, *flashBox, *flashLabel, *recapBox;
+static lv_obj_t *ask, *askTool, *askText, *askHint, *recapBox;
 static lv_obj_t *recapTitle, *recapTasks, *recapWait, *recapLimit;
 
 static lv_color_t stateColour(const String &s) {
@@ -325,7 +336,8 @@ static bool quiet(const String &s) { return s == "idle" || s == "sleep"; }
 static bool busy() { return !quiet(state) && state != "done" && state != "oops"; }
 
 static void buildStatus(lv_obj_t *v) {
-  glow = box(v, 1, 8, 66, 66, C_CLAY, LV_RADIUS_CIRCLE, 40);
+  int gx = portrait ? 7 : 1, gy = portrait ? 4 : 8;
+  glow = box(v, gx, gy, 66, 66, C_CLAY, LV_RADIUS_CIRCLE, 40);
   critterDsc.header.cf = LV_IMG_CF_TRUE_COLOR_CHROMA_KEYED;
   critterDsc.header.w = 64;
   critterDsc.header.h = 64;
@@ -333,16 +345,17 @@ static void buildStatus(lv_obj_t *v) {
   critterDsc.data = (const uint8_t *)critterBuf;
   critter = lv_img_create(v);
   lv_img_set_src(critter, &critterDsc);
-  lv_obj_set_pos(critter, 2, 9);
-  titleLabel = text(v, 72, 3, &lv_font_montserrat_14, C_CLAY);
-  lv_obj_set_width(titleLabel, 86);
+  lv_obj_set_pos(critter, gx + 1, gy + 1);
+  int tx = portrait ? 3 : 72, tw = portrait ? 74 : 86;
+  titleLabel = text(v, tx, portrait ? 74 : 3, &lv_font_montserrat_14, C_CLAY);
+  lv_obj_set_width(titleLabel, tw);
   lv_label_set_long_mode(titleLabel, LV_LABEL_LONG_DOT);
-  detailBox = box(v, 72, 22, 88, DETAIL_H, C_BG, 0, LV_OPA_TRANSP);
+  detailBox = box(v, tx, portrait ? 93 : 22, tw + 2, DETAIL_H, C_BG, 0, LV_OPA_TRANSP);
   detailLabel = text(detailBox, 0, 0, &lv_font_montserrat_10, C_TEXT);
-  lv_obj_set_width(detailLabel, 86);
+  lv_obj_set_width(detailLabel, tw);
   lv_label_set_long_mode(detailLabel, LV_LABEL_LONG_WRAP);
-  timeLabel = text(v, 72, 66, &lv_font_montserrat_10, C_MUTED);
-  for (int i = 0; i < 6; i++) dots[i] = box(v, W - 7 - i * 8, 68, 6, 6, C_CLAY, LV_RADIUS_CIRCLE);
+  timeLabel = text(v, tx, portrait ? 145 : 66, &lv_font_montserrat_10, C_MUTED);
+  for (int i = 0; i < 6; i++) dots[i] = box(v, W - 7 - i * 8, portrait ? 148 : 68, 6, 6, C_CLAY, LV_RADIUS_CIRCLE);
   activity = box(v, 0, H - 2, 34, 2, C_CLAY, 1);
   lv_anim_t an;
   lv_anim_init(&an);
@@ -363,80 +376,43 @@ static void buildStatus(lv_obj_t *v) {
   lv_anim_start(&an);
 }
 
+// Four numbers, big: free RAM, free disk, CPU load, GPU load. A tall bar on the left of each tile fills as it gets worse.
 static void buildMonitor(lv_obj_t *v) {
-  const char *names[] = {"RAM free", "SSD free"};
-  for (int i = 0; i < 2; i++) {
-    int y = 3 + i * 38;
-    monLabel[i] = text(v, 4, y, &lv_font_montserrat_10, C_MUTED, names[i]);
-    monValue[i] = text(v, 4, y + 10, &lv_font_montserrat_14, C_GREEN, "--");
-    monBar[i] = bar(v, 4, y + 29, 82, 5, C_GREEN);
+  const char *titles[] = {"RAM free", "Disk free", "CPU load", "GPU load"};
+  for (int i = 0; i < 4; i++) {
+    monTile[i] = portrait ? box(v, 1, 2 + i * 39, 78, 37, C_CARD, 5) : box(v, 2 + i % 2 * 79, 2 + i / 2 * 39, 77, 37, C_CARD, 5);
+    monBar[i] = bar(monTile[i], 3, 3, 5, 31, C_GREEN);
+    lv_obj_set_style_radius(monBar[i], 2, LV_PART_MAIN);
+    lv_obj_set_style_radius(monBar[i], 2, LV_PART_INDICATOR);
+    monTitle[i] = text(monTile[i], 12, 1, &lv_font_montserrat_10, C_MUTED, titles[i]);
+    monUnit[i] = text(monTile[i], 12, 20, &lv_font_montserrat_10, C_MUTED, "");
+    monValue[i] = text(monTile[i], 11, 9, &lv_font_montserrat_24, C_TEXT, "--");
   }
-  cpuRing = ring(v, 92, 2, 32, C_BLUE, &cpuText);
-  gpuRing = ring(v, 126, 2, 32, C_BLUE, &gpuText);
-  text(v, 98, 36, &lv_font_montserrat_10, C_MUTED, "CPU");
-  text(v, 132, 36, &lv_font_montserrat_10, C_MUTED, "GPU");
-  netChart = lv_chart_create(v);
-  lv_obj_set_pos(netChart, 92, 50);
-  lv_obj_set_size(netChart, 66, 16);
-  lv_obj_set_style_bg_opa(netChart, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(netChart, 0, 0);
-  lv_obj_set_style_pad_all(netChart, 0, 0);
-  lv_obj_set_style_size(netChart, 0, LV_PART_INDICATOR);
-  lv_obj_set_style_line_width(netChart, 2, LV_PART_ITEMS);
-  lv_chart_set_type(netChart, LV_CHART_TYPE_LINE);
-  lv_chart_set_point_count(netChart, 33);
-  lv_chart_set_div_line_count(netChart, 0, 0);
-  lv_chart_set_range(netChart, LV_CHART_AXIS_PRIMARY_Y, 0, 100);
-  netSeries = lv_chart_add_series(netChart, C_CLAY, LV_CHART_AXIS_PRIMARY_Y);
-  lv_chart_set_all_value(netChart, netSeries, 0);
-  netText = text(v, 92, 68, &lv_font_montserrat_10, C_MUTED, "");
-  noData = text(v, 0, 34, &lv_font_montserrat_12, C_MUTED, "no data from the PC");
+  noData = text(v, 0, H / 2 - 12, &lv_font_montserrat_12, C_MUTED, "no data\nfrom the PC");
   lv_obj_set_width(noData, W);
   lv_obj_set_style_text_align(noData, LV_TEXT_ALIGN_CENTER, 0);
 }
 
-static void drawRibbon(lv_event_t *e) {
-  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
-  lv_area_t a;
-  lv_obj_get_coords(lv_event_get_target(e), &a);
-  lv_draw_rect_dsc_t paint;
-  lv_draw_rect_dsc_init(&paint);
-  auto fill = [&](int from, int to, lv_color_t colour) {
-    lv_area_t r = {(lv_coord_t)(a.x1 + from), a.y1, (lv_coord_t)(a.x1 + to - 1), a.y2};
-    paint.bg_color = colour;
-    lv_draw_rect(ctx, &paint, &r);
-  };
-  for (int i = 0, j; i < (int)dayStrip.length() && i < 144; i = j) {
-    for (j = i + 1; j < (int)dayStrip.length() && j < 144 && dayStrip[j] == dayStrip[i]; j++) {}
-    if (dayStrip[i] != '.') fill(i, j, dayStrip[i] == 'w' ? C_CLAY : C_YELLOW);
-  }
-  for (int hour = 6; hour < 24; hour += 6) fill(hour * 6, hour * 6 + 1, C_MUTED);
-  if (daySlot >= 0) fill(daySlot, daySlot + 2, C_TEXT);
-}
-
+// The page is only the two plan limits, big enough to read from across a desk.
 static void buildStats(lv_obj_t *v) {
-  levelLabel = text(v, 5, 1, &lv_font_montserrat_14, C_CLAY, "Level 1");
-  levelBar = bar(v, 72, 6, 84, 7, C_YELLOW);
-  const char *caption[] = {"done", "tools", "yes/no"};
-  for (int i = 0; i < 3; i++) {
-    lv_obj_t *c = box(v, 4 + i * 52, 19, 49, 27, C_CARD, 6);
-    tile[i] = text(c, 0, 2, &lv_font_montserrat_14, C_TEXT, "0");
-    lv_obj_set_width(tile[i], 49);
-    lv_obj_set_style_text_align(tile[i], LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_t *cap = text(c, 0, 16, &lv_font_montserrat_10, C_MUTED, caption[i]);
-    lv_obj_set_width(cap, 49);
-    lv_obj_set_style_text_align(cap, LV_TEXT_ALIGN_CENTER, 0);
-  }
-  const char *rows[] = {"5h", "7d"};
+  const char *names[] = {"5 hours", "7 days"};
   for (int i = 0; i < 2; i++) {
-    text(v, 4, 49 + i * 11, &lv_font_montserrat_10, C_MUTED, rows[i]);
-    useBar[i] = bar(v, 20, 52 + i * 11, 60, 4, C_BLUE);
-    useText[i] = text(v, 86, 49 + i * 11, &lv_font_montserrat_10, C_MUTED, "--");
+    if (portrait) {  // one block of 80 rows each: the number, the name, the detail, the bar
+      int top = i * 80;
+      usePct[i] = text(v, 4, top + 2, &lv_font_montserrat_24, C_TEXT, "--");
+      useName[i] = text(v, 4, top + 31, &lv_font_montserrat_14, C_CLAY, names[i]);
+      useDetail[i] = text(v, 4, top + 48, &lv_font_montserrat_10, C_MUTED, "");
+      lv_obj_set_width(useDetail[i], 74);
+      lv_label_set_long_mode(useDetail[i], LV_LABEL_LONG_WRAP);
+      useBar[i] = bar(v, 4, top + 68, 72, 6, C_BLUE);
+    } else {
+      int top = i * 40;
+      usePct[i] = text(v, 5, top + 1, &lv_font_montserrat_24, C_TEXT, "--");
+      useName[i] = text(v, 82, top + 3, &lv_font_montserrat_14, C_CLAY, names[i]);
+      useDetail[i] = text(v, 82, top + 20, &lv_font_montserrat_10, C_MUTED, "");
+      useBar[i] = bar(v, 5, top + 31, 150, 6, C_BLUE);
+    }
   }
-  ribbon = box(v, 8, 73, 144, 5, C_TRACK, 0);
-  lv_obj_add_event_cb(ribbon, drawRibbon, LV_EVENT_DRAW_MAIN_END, NULL);
-  workText = text(v, 4, 36, &lv_font_montserrat_10, C_MUTED, "");  // replaced by the day line below the tiles
-  lv_obj_add_flag(workText, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void buildPictures(lv_obj_t *garden, lv_obj_t *top) {
@@ -457,12 +433,13 @@ static void buildPictures(lv_obj_t *garden, lv_obj_t *top) {
   saverImg = lv_img_create(top);
   lv_img_set_src(saverImg, &saverDsc);
   lv_obj_set_pos(saverImg, 0, 0);
-  saverNone = text(top, 0, 34, &lv_font_montserrat_12, C_MUTED, "no scenes on the SD card");
+  saverNone = text(top, 0, H / 2 - 6, &lv_font_montserrat_12, C_MUTED, "no scenes");
   lv_obj_set_width(saverNone, W);
   lv_obj_set_style_text_align(saverNone, LV_TEXT_ALIGN_CENTER, 0);
-  saverTag = box(top, 14, 62, 132, 15, lv_color_hex(0x000000), 7, 200);
-  saverTagLabel = text(saverTag, 0, 1, &lv_font_montserrat_12, C_TEXT);
-  lv_obj_set_width(saverTagLabel, 132);
+  int tagW = W - 28 + (portrait ? 24 : 0);
+  saverTag = box(top, (W - tagW) / 2, H - 18, tagW, 15, lv_color_hex(0x000000), 7, 200);
+  saverTagLabel = text(saverTag, 0, portrait ? 2 : 1, portrait ? &lv_font_montserrat_10 : &lv_font_montserrat_12, C_TEXT);
+  lv_obj_set_width(saverTagLabel, tagW);
   lv_obj_set_style_text_align(saverTagLabel, LV_TEXT_ALIGN_CENTER, 0);
   show(saverImg, false);
   show(saverNone, false);
@@ -470,65 +447,51 @@ static void buildPictures(lv_obj_t *garden, lv_obj_t *top) {
 }
 
 static void buildBluetooth(lv_obj_t *v) {
-  btName = text(v, 6, 4, &lv_font_montserrat_12, C_CLAY, bleName);
-  btState = text(v, 6, 20, &lv_font_montserrat_12, C_TEXT);
-  btCount = text(v, 6, 34, &lv_font_montserrat_10, C_MUTED);
-  btCode = text(v, 0, 22, &lv_font_montserrat_24 ? &lv_font_montserrat_24 : &lv_font_montserrat_20, C_YELLOW, "");
+  int w = W - 6;
+  String shown = bleName;
+  if (portrait && shown.lastIndexOf(' ') > 0) shown.setCharAt(shown.lastIndexOf(' '), '\n');
+  btName = text(v, 3, 4, portrait ? &lv_font_montserrat_10 : &lv_font_montserrat_12, C_CLAY, shown.c_str());
+  btState = text(v, 3, portrait ? 34 : 20, &lv_font_montserrat_12, C_TEXT);
+  btCount = text(v, 3, portrait ? 66 : 34, &lv_font_montserrat_10, C_MUTED);
+  btCode = text(v, 0, portrait ? 70 : 22, portrait ? &lv_font_montserrat_16 : &lv_font_montserrat_24, C_YELLOW, "");
   lv_obj_set_width(btCode, W);
   lv_obj_set_style_text_align(btCode, LV_TEXT_ALIGN_CENTER, 0);
-  btHelp = text(v, 6, 48, &lv_font_montserrat_10, C_MUTED);
-  lv_obj_set_width(btHelp, 150);
-  lv_label_set_long_mode(btHelp, LV_LABEL_LONG_WRAP);
-  btForget = box(v, 0, H - 3, 0, 3, C_RED, 0);
+  btHelp = text(v, 3, portrait ? 104 : 48, &lv_font_montserrat_10, C_MUTED);
+  for (lv_obj_t *l : {btName, btState, btCount, btHelp}) {
+    lv_obj_set_width(l, w);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+  }
+  if (!portrait) lv_label_set_long_mode(btName, LV_LABEL_LONG_DOT);
 }
 
 static void buildOverlays(lv_obj_t *top) {
   ask = box(top, 0, 0, W, H, C_BG, 0);
   box(ask, 0, 0, W, 15, C_YELLOW, 0);
   askTool = text(ask, 4, 2, &lv_font_montserrat_12, lv_color_black());
-  lv_obj_set_width(askTool, 150);
+  lv_obj_set_width(askTool, W - 6);
   lv_label_set_long_mode(askTool, LV_LABEL_LONG_DOT);
-  lv_obj_t *clip = box(ask, 4, 18, 120, ASK_H, C_BG, 0, LV_OPA_TRANSP);
+  lv_obj_t *clip = box(ask, 3, 18, W - 6, ASK_H, C_BG, 0, LV_OPA_TRANSP);
   askText = text(clip, 0, 0, &lv_font_montserrat_10, C_TEXT);
-  lv_obj_set_width(askText, 120);
+  lv_obj_set_width(askText, W - 6);
   lv_label_set_long_mode(askText, LV_LABEL_LONG_WRAP);
-  askHold = lv_arc_create(ask);
-  lv_obj_set_pos(askHold, 126, 18);
-  lv_obj_set_size(askHold, 30, 30);
-  lv_arc_set_rotation(askHold, 270);
-  lv_arc_set_bg_angles(askHold, 0, 360);
-  lv_arc_set_range(askHold, 0, 100);
-  lv_obj_remove_style(askHold, NULL, LV_PART_KNOB);
-  lv_obj_clear_flag(askHold, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_style_arc_width(askHold, 4, LV_PART_MAIN);
-  lv_obj_set_style_arc_width(askHold, 4, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_color(askHold, C_TRACK, LV_PART_MAIN);
-  lv_obj_set_style_arc_color(askHold, C_GREEN, LV_PART_INDICATOR);
-  lv_obj_t *yes = text(askHold, 0, 0, &lv_font_montserrat_10, C_GREEN, "yes");
-  lv_obj_center(yes);
-  askHint = text(ask, 4, 62, &lv_font_montserrat_10, C_MUTED);
-  askLeft = bar(ask, 0, H - 3, W, 3, C_YELLOW);
-  lv_obj_set_style_radius(askLeft, 0, LV_PART_MAIN);
-  lv_obj_set_style_radius(askLeft, 0, LV_PART_INDICATOR);
-  lv_obj_set_style_anim_time(askLeft, 0, 0);
+  askHint = text(ask, 3, portrait ? H - 26 : H - 18, &lv_font_montserrat_10, C_MUTED);
+  lv_obj_set_width(askHint, W - 6);
+  lv_label_set_long_mode(askHint, LV_LABEL_LONG_WRAP);
   show(ask, false);
 
-  flashBox = box(top, 0, 0, W, H, C_GREEN, 0);
-  flashLabel = text(flashBox, 0, 28, &lv_font_montserrat_20, lv_color_black());
-  lv_obj_set_width(flashLabel, W);
-  lv_obj_set_style_text_align(flashLabel, LV_TEXT_ALIGN_CENTER, 0);
-  show(flashBox, false);
-
   recapBox = box(top, 0, 0, W, H, C_BG, 0);
-  recapTitle = text(recapBox, 0, 3, &lv_font_montserrat_14, C_CLAY, "While you were away");
-  recapTasks = text(recapBox, 0, 24, &lv_font_montserrat_14, C_TEXT);
-  recapWait = text(recapBox, 0, 44, &lv_font_montserrat_10, C_GREEN);
-  recapLimit = text(recapBox, 0, 57, &lv_font_montserrat_10, C_TEXT);
-  text(recapBox, 0, 69, &lv_font_montserrat_10, C_MUTED, "tap to close");
+  int y3 = portrait ? 36 : 24, y4 = portrait ? 70 : 44, y5 = portrait ? 118 : 57, y6 = portrait ? 148 : 69;
+  const lv_font_t *big = portrait ? &lv_font_montserrat_12 : &lv_font_montserrat_14;
+  recapTitle = text(recapBox, 0, 3, big, C_CLAY, "While you were away");
+  recapTasks = text(recapBox, 0, y3, big, C_TEXT);
+  recapWait = text(recapBox, 0, y4, &lv_font_montserrat_10, C_GREEN);
+  recapLimit = text(recapBox, 0, y5, &lv_font_montserrat_10, C_TEXT);
+  text(recapBox, 0, y6, &lv_font_montserrat_10, C_MUTED, "tap to close");
   for (lv_obj_t *l : {recapTitle, recapTasks, recapWait, recapLimit, lv_obj_get_child(recapBox, -1)}) {
-    lv_obj_set_width(l, W);
+    lv_obj_set_width(l, W - 4);
+    lv_obj_set_x(l, 2);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(l, portrait ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
   }
   show(recapBox, false);
 }
@@ -570,40 +533,33 @@ static void setPage(int next) {
   tell(String("V\t") + PAGE_NAME[page]);
 }
 
-static void answer(const char *what) {
-  Serial.printf("D\t%s\t%s\n", q.id.c_str(), what);
-  if (bleSecure && bleHasKey) bleSend("D\t" + q.id + "\t" + what + "\t" + sign("D|" + q.id + "|" + what));
-  q.active = false;
-  holdStart = 0;
-  show(ask, false);
-  bool allow = !strcmp(what, "allow"), deny = !strcmp(what, "deny");
-  lv_obj_set_style_bg_color(flashBox, allow ? C_GREEN : deny ? C_RED : C_BLUE, 0);
-  lv_label_set_text(flashLabel, allow ? "ALLOWED" : deny ? "DENIED" : "ON PC");
-  show(flashBox, true);
-  lv_obj_set_style_bg_opa(flashBox, LV_OPA_COVER, 0);
-  flashUntil = millis() + 900;
+// The card is only shown. Telling the PC so lets it open the normal dialog at once.
+static void tellShown(const String &id) {
+  Serial.printf("D\t%s\tshow\n", id.c_str());
+  if (bleSecure && bleHasKey) bleSend("D\t" + id + "\tshow\t" + sign("D|" + id + "|show"));
 }
 
-static void askQuestion(const String &id, const String &tool, const String &body, bool allowable, long seconds) {
+static void hideQuestion() {
+  q.active = false;
+  show(ask, false);
+}
+
+static void askQuestion(const String &id, const String &tool, const String &body) {
   q.active = true;
   q.id = id;
   q.tool = tool;
   q.text = body;
-  q.allowable = allowable;
-  q.timeout = seconds * 1000UL;
   q.start = millis();
-  armed = false;
-  holdStart = tapAt = 0;
-  lv_label_set_text(askTool, (String("? ") + ascii(tool)).c_str());
+  int cut = tool.lastIndexOf("__");  // mcp__server__tool: the tool is what matters
+  lv_label_set_text(askTool, (String("? ") + ascii(cut >= 0 ? tool.substring(cut + 2) : tool)).c_str());
   lv_label_set_text(askText, ascii(body).c_str());
   lv_obj_scroll_to_y(lv_obj_get_parent(askText), 0, LV_ANIM_OFF);
-  lv_label_set_text(askHint, allowable ? "hold:yes  2x:no  tap:PC" : "too long: tap to see on PC");
-  lv_arc_set_value(askHold, 0);
-  show(askHold, allowable);
+  lv_label_set_text(askHint, "answer on the PC");
   show(recapBox, false);
   show(ask, true);
   quietSince = millis();
   saverShowing = false;
+  tellShown(id);
 }
 
 static void openRecap() {
@@ -614,7 +570,7 @@ static void openRecap() {
   lv_obj_set_style_text_color(recapWait, recap.waiting.length() ? C_YELLOW : C_GREEN, 0);
   String limit = recap.now >= 0 ? "Session limit " + String(recap.now) + "%" : String("");
   put(recapLimit, limit);
-  put(recapTitle, "Away " + duration(recap.minutes * 60L));
+  put(recapTitle, "Away " + shortSpan(recap.minutes * 60L));
   show(recapBox, true);
 }
 
@@ -627,6 +583,7 @@ static void updateStatus() {
   lv_obj_set_style_bg_color(glow, accent, 0);
   lv_obj_set_style_text_color(titleLabel, accent, 0);
   lv_obj_set_style_bg_color(activity, accent, 0);
+  lv_obj_set_style_text_font(titleLabel, portrait && title.length() > 9 ? &lv_font_montserrat_12 : &lv_font_montserrat_14, 0);
   put(titleLabel, ascii(title));
   put(detailLabel, ascii(detail));
   show(activity, busy());
@@ -639,9 +596,9 @@ static void updateStatus() {
     lv_obj_set_style_bg_color(dots[i], accent, 0);
   }
   int lines = (lv_obj_get_height(detailLabel) + LINE - 1) / LINE;  // scroll long text a line at a time
-  if (lines > 3) {
-    int step = (millis() - stateSince) / 1800 % (lines - 3 + 2);
-    lv_obj_scroll_to_y(detailBox, min(lines - 3, step) * LINE, LV_ANIM_ON);
+  if (lines > DETAIL_LINES) {
+    int step = (millis() - stateSince) / 1800 % (lines - DETAIL_LINES + 2);
+    lv_obj_scroll_to_y(detailBox, min(lines - DETAIL_LINES, step) * LINE, LV_ANIM_ON);
   } else {
     lv_obj_scroll_to_y(detailBox, 0, LV_ANIM_OFF);
   }
@@ -676,58 +633,58 @@ static void updateStatus() {
   }
 }
 
-static String rate(long bytes) { return bytes >= 1048576 ? String(bytes / 1048576.0f, 1) + "M" : String(bytes / 1024) + "K"; }
-
 static void updateMonitor() {
   bool fresh = pc.at && millis() - pc.at < 5000;
-  for (int i = 0; i < 2; i++) {
-    show(monLabel[i], fresh);
-    show(monValue[i], fresh);
-    show(monBar[i], fresh);
-  }
-  for (lv_obj_t *o : {cpuRing, gpuRing, netChart, netText}) show(o, fresh);
+  for (int i = 0; i < 4; i++) show(monTile[i], fresh);
   show(noData, !fresh);
   if (!fresh) return;
   long freeMB[2] = {pc.ramFree, pc.diskFree}, totalMB[2] = {pc.ramTotal, pc.diskTotal};
-  for (int i = 0; i < 2; i++) {
-    int freePct = totalMB[i] ? (int)(100LL * freeMB[i] / totalMB[i]) : 0;
-    lv_color_t c = freePct < 10 ? C_RED : freePct < 25 ? C_YELLOW : C_GREEN;
-    float gb = freeMB[i] / 1024.0f;
-    put(monValue[i], String(gb, gb < 100 ? 1 : 0) + " GB");
+  for (int i = 0; i < 4; i++) {
+    int used;  // how full: the bar fills as things get worse
+    String value, unit;
+    lv_color_t c;
+    if (i < 2) {
+      int freePct = totalMB[i] ? (int)(100LL * freeMB[i] / totalMB[i]) : 0;
+      used = 100 - freePct;
+      c = freePct < 10 ? C_RED : freePct < 25 ? C_YELLOW : C_GREEN;
+      float gb = freeMB[i] / 1024.0f;
+      if (gb >= 1000) {
+        value = String(gb / 1024.0f, 1);
+        unit = "TB";
+      } else {
+        value = String(gb, gb < 10 ? 1 : 0);
+        unit = "GB";
+      }
+    } else {
+      int load = i == 2 ? pc.cpu : pc.gpu;
+      used = max(load, 0);
+      c = load >= 90 ? C_RED : load >= 70 ? C_YELLOW : C_BLUE;
+      value = load >= 0 ? String(load) : String("--");
+      unit = load >= 0 ? "%" : "";
+    }
+    put(monValue[i], value);
+    put(monUnit[i], unit);
+    lv_obj_update_layout(monValue[i]);  // the unit sits right after the number, on its baseline
+    lv_obj_align_to(monUnit[i], monValue[i], LV_ALIGN_OUT_RIGHT_BOTTOM, 2, -5);
     lv_obj_set_style_text_color(monValue[i], c, 0);
     lv_obj_set_style_bg_color(monBar[i], c, LV_PART_INDICATOR);
-    lv_bar_set_value(monBar[i], 100 - freePct, LV_ANIM_ON);
+    lv_bar_set_value(monBar[i], used, LV_ANIM_ON);
   }
-  auto hot = [](int pct) { return pct >= 90 ? C_RED : pct >= 70 ? C_YELLOW : C_BLUE; };
-  setRing(cpuRing, pc.cpu, hot(pc.cpu));
-  put(cpuText, String(pc.cpu));
-  setRing(gpuRing, max(pc.gpu, 0), hot(pc.gpu));
-  put(gpuText, pc.gpu >= 0 ? String(pc.gpu) : String("--"));
-  put(netText, LV_SYMBOL_DOWNLOAD + rate(pc.down) + " " + LV_SYMBOL_UPLOAD + rate(pc.up));
-}
-
-static void pushNet() {  // one point per message from the PC
-  static long peak = 1024;
-  peak = max(peak * 98 / 100, pc.down);
-  lv_chart_set_next_value(netChart, netSeries, (int)(100LL * pc.down / max(peak, 1024L)));
-  lv_chart_refresh(netChart);
 }
 
 static void updateStats() {
-  put(levelLabel, "Level " + String(1 + cDone / 10));
-  lv_bar_set_value(levelBar, (cDone % 10) * 10, LV_ANIM_ON);
-  put(tile[0], String(cDone));
-  put(tile[1], String(cTools));
-  put(tile[2], String(cAllow) + "/" + String(cDeny));
   int pct[2] = {usage.sPct, usage.wPct};
   for (int i = 0; i < 2; i++) {
     lv_color_t c = pct[i] >= 90 ? C_RED : pct[i] >= 75 ? C_YELLOW : C_BLUE;
     lv_obj_set_style_bg_color(useBar[i], c, LV_PART_INDICATOR);
     lv_bar_set_value(useBar[i], max(pct[i], 0), LV_ANIM_ON);
-    String s = pct[i] < 0 ? String("--") : String(pct[i]) + "%";
-    if (i == 0 && usage.sSecs > 0 && pct[0] >= 0) s += "  " + String(usage.sSecs / 3600) + "h" + String(usage.sSecs % 3600 / 60);
-    if (i == 1 && fullIn >= 0) s += "  full " + String(fullIn / 3600) + "h" + String(fullIn % 3600 / 60);
-    put(useText[i], s);
+    put(usePct[i], pct[i] < 0 ? String("--") : String(pct[i]) + "%");
+    lv_obj_set_style_text_color(usePct[i], pct[i] >= 90 ? C_RED : pct[i] >= 75 ? C_YELLOW : C_TEXT, 0);
+    String d;
+    if (pct[i] < 0) d = "no data yet";
+    else if (i == 0) d = usage.sSecs > 0 ? "resets in " + shortSpan(usage.sSecs) : "";
+    else d = fullIn >= 0 && fullIn < 7L * 86400 ? "full in " + shortSpan(fullIn) : usage.wWhen.length() ? usage.wWhen : "";
+    put(useDetail[i], d);
   }
 }
 
@@ -746,7 +703,7 @@ static void updateBluetooth() {
   show(btCount, !passkey);
   put(btHelp, passkey ? String("") : pairing ? "Computer: Bluetooth settings, Add device, " + String(bleName)
               : !bleHasKey ? String("USB: run setup.py ble-key")
-                           : String("2 taps: pair  hold 4s: forget"));
+                           : String("On the PC run:\nsetup.py ble-pair"));
 }
 
 // ---------------------------------------------------------------- screensaver (live scenes)
@@ -759,15 +716,6 @@ static void showTag(const String &s) {
 
 static String choiceName(int c) {
   return c == ZEN_ID ? String("Zen garden") : c >= 0 ? "Scene " + String(c + 1) + " of " + String(saverCount) : String("All scenes");
-}
-
-// Double tap on the screensaver page: all scenes, each one in turn, then the zen garden, then all again.
-static void cycleSaverChoice() {
-  int next = saverChoice < 0 ? (saverCount ? 0 : ZEN_ID) : saverChoice == ZEN_ID ? -1 : saverChoice + 1 < saverCount ? saverChoice + 1 : ZEN_ID;
-  saverChoice = next;
-  prefs.putChar("saver", saverChoice);
-  closeSaver();
-  showTag(choiceName(saverChoice));
 }
 
 static LGFX_Sprite *liveCanvas() {  // 160x80, made the first time the screensaver is shown
@@ -834,9 +782,11 @@ static void updateSaver() {
 
 // ---------------------------------------------------------------- button
 
+// One button, for passing use only: a tap goes to the next page (or wakes the screen or closes a card),
+// a hold of 1.5 s plants the first seed or flips the screen. Pairing and the rest are done from the PC.
 static void handleButton() {
   static bool last = false, stable = false, longDone = false;
-  static uint32_t changed = 0, singleAt = 0;
+  static uint32_t changed = 0;
   bool raw = digitalRead(BUTTON) == LOW;
   uint32_t now = millis();
   if (raw != last) {
@@ -849,85 +799,32 @@ static void handleButton() {
     edge = true;
   }
 
-  if (q.active) {
-    if (!armed) {
-      if (!stable) armed = true;
-      return;
-    }
-    if (edge && stable) pressedAt = holdStart = now;
-    if (edge && !stable && holdStart) {
-      uint32_t held = now - pressedAt;
-      holdStart = 0;
-      if (held < 400) {
-        if (tapAt && now - tapAt < 500) {
-          tapAt = 0;
-          answer("deny");
-          return;
-        }
-        tapAt = now;
-      }
-    }
-    if (holdStart && q.allowable && now - holdStart >= 1200) {
-      tapAt = 0;
-      answer("allow");
-      return;
-    }
-    if (tapAt && !holdStart && now - tapAt >= 500) {
-      tapAt = 0;
-      answer("pc");
-    }
-    return;
-  }
-
-  // A tap on the Bluetooth or screensaver page waits a moment: two taps there do something else.
-  if (singleAt && now - singleAt > 320) {
-    singleAt = 0;
-    setPage((page + 1) % PAGE_COUNT);
-  }
   if (edge && stable) {
     pressedAt = now;
     longDone = false;
   }
   uint32_t held = stable && pressedAt && !longDone ? now - pressedAt : 0;
-  const uint32_t longPress = page == PG_BLUETOOTH ? 4000 : 1500;  // forgetting a computer needs a long, deliberate hold
-  if (held > longPress) {
+  if (held > 1500) {
     longDone = true;
     if (page == PG_GARDEN && !garden.planted) {
       if (today) plantSeed();
-    } else if (page == PG_BLUETOOTH) {
-      bleForget();
-    } else {
-      rotation = rotation == 1 ? 3 : 1;
-      prefs.putUChar("rot", rotation);
-      lcd.setRotation(rotation);
-      lv_obj_invalidate(lv_scr_act());
+    } else {  // the next of the four ways up; the layouts are built for one, so start again
+      prefs.putUChar("rot", (rotation + 1) & 3);
+      delay(100);
+      ESP.restart();
     }
   }
   gardenHold = page == PG_GARDEN && !garden.planted && held ? held : 0;
-  lv_obj_set_width(btForget, page == PG_BLUETOOTH && held ? min<uint32_t>(W, held * W / 4000) : 0);
-  bool tooLong = page == PG_BLUETOOTH && now - pressedAt > 600;  // an unfinished hold is not a tap
-  if (edge && !stable && pressedAt && !longDone && !tooLong) {
+  if (edge && !stable && pressedAt && !longDone) {
     quietSince = now;
-    if (!lv_obj_has_flag(flashBox, LV_OBJ_FLAG_HIDDEN)) {
-      // the answer's flash is still showing
+    if (q.active) {
+      hideQuestion();
     } else if (recapDue() && page != PG_GARDEN + 100) {
       openRecap();  // the first tap after being away shows the summary
     } else if (!lv_obj_has_flag(recapBox, LV_OBJ_FLAG_HIDDEN)) {
       show(recapBox, false);
     } else if (saverShowing) {
       saverShowing = false;  // the first tap only wakes the screen
-    } else if (page == PG_BLUETOOTH || page == PG_SAVER) {
-      if (singleAt) {
-        singleAt = 0;  // the second tap
-        if (page == PG_SAVER) {
-          cycleSaverChoice();
-        } else {
-          pairingUntil = millis() + PAIRING_TIME;
-          bleChanged = true;
-        }
-      } else {
-        singleAt = now;
-      }
     } else {
       setPage((page + 1) % PAGE_COUNT);
     }
@@ -983,7 +880,7 @@ static void receiveFile(const String &name, long size) {
   Serial.println(complete ? "OK" : "ERR size");
 }
 
-static uint16_t shot[W * H];  // what was last sent to the screen, in the order of the panel (byte-swapped)
+static uint16_t shot[PIXELS];  // what was last sent to the screen, in the order of the panel (byte-swapped)
 static void dumpShot() {
   Serial.printf("SHOT %d %d\n", W, H);
   for (int y = 0; y < H; y++) {
@@ -1005,7 +902,7 @@ static void handleLine(const String &line, bool wireless) {
   String p[12];
   int n = split(line, p, 12);
   // Files, screenshots and the key are for the cable only.
-  if (wireless && (p[0] == "KEY" || p[0] == "PUT" || p[0] == "SHOT" || p[0] == "PEEK" || p[0] == "LETTER" || p[0] == "SAVER" || p[0] == "ZEN")) return;
+  if (wireless && (p[0] == "KEY" || p[0] == "PUT" || p[0] == "SHOT" || p[0] == "PEEK" || p[0] == "LETTER" || p[0] == "SAVER" || p[0] == "ZEN" || p[0] == "PAIR" || p[0] == "FORGET" || p[0] == "ROT")) return;
   if (p[0] == "AUTH" && n >= 2) {
     if (wireless && bleHasKey) bleSend("AUTH\t" + sign("A|" + p[1]));
   } else if (p[0] == "KEY" && n >= 2) {
@@ -1044,12 +941,12 @@ static void handleLine(const String &line, bool wireless) {
       pc.down = m[8].toInt();
       pc.up = m[9].toInt();
       pc.at = millis();
-      pushNet();
     }
   } else if (p[0] == "U" && n >= 12) {
     usage.sPct = p[1].toInt();
     usage.sSecs = p[2].toInt();
     usage.wPct = p[3].toInt();
+    usage.wWhen = p[4];
   } else if (p[0] == "F" && n >= 3) {
     fullAt = p[1];
     fullIn = p[2].toInt();
@@ -1059,7 +956,6 @@ static void handleLine(const String &line, bool wireless) {
     if (p[3] != dayStrip || p[4].toInt() != daySlot) {
       dayStrip = p[3];
       daySlot = p[4].toInt();
-      lv_obj_invalidate(ribbon);
     }
   } else if (p[0] == "W" && n >= 2) {
     recap.number = strtoul(p[1].c_str(), NULL, 10);
@@ -1093,11 +989,10 @@ static void handleLine(const String &line, bool wireless) {
     cAllow = p[3].toInt();
     cDeny = p[4].toInt();
   } else if (p[0] == "P" && n >= 6) {
-    askQuestion(p[1], p[2], p[3], p[4] == "1", p[5].toInt());
+    askQuestion(p[1], p[2], p[3]);
   } else if (p[0] == "X" && n >= 2) {
     if (q.active && q.id == p[1]) {
-      q.active = false;
-      show(ask, false);
+      hideQuestion();
     }
   } else if (p[0] == "PUT" && n >= 3) {
     receiveFile(p[1], p[2].toInt());
@@ -1108,7 +1003,22 @@ static void handleLine(const String &line, bool wireless) {
     lv_timer_handler();
     lv_refr_now(NULL);
     dumpShot();
-  } else if (p[0] == "SAVER" && n >= 2) {  // for tests: SAVER choice (-1 all, 0.. a scene, 100 zen). Changes the saved choice.
+  } else if (p[0] == "ROT" && n >= 2) {  // ROT 0..3: the way up (0 and 2 upright, 1 and 3 on its side); saved, then restarts
+    prefs.putUChar("rot", p[1].toInt() & 3);
+    Serial.println("ROT\tok");
+    Serial.flush();
+    delay(100);
+    ESP.restart();
+  } else if (p[0] == "PAIR") {  // opens pairing for two minutes and shows the code; ble-pair on the PC sends this
+    pairingUntil = millis() + PAIRING_TIME;
+    bleChanged = true;
+    setPage(PG_BLUETOOTH);
+    Serial.println("PAIR\tok");
+  } else if (p[0] == "FORGET") {  // forgets every paired computer and the key
+    bleForget();
+    bleChanged = true;
+    Serial.printf("FORGET\tok\t%s\n", NimBLEDevice::getAddress().toString().c_str());
+  } else if (p[0] == "SAVER" && n >= 2) {  // SAVER choice (-1 all, 0.. a scene, 100 zen): setup.py saver. Changes the saved choice.
     saverChoice = p[1].toInt();
     prefs.putChar("saver", saverChoice);
     closeSaver();
@@ -1147,10 +1057,7 @@ static void handleBle() {
     bleDropped = false;
     line = "";
     xStreamBufferReset(bleIn);
-    if (q.active) {
-      q.active = false;
-      show(ask, false);
-    }
+    if (q.active) hideQuestion();
   }
   char c;
   while (xStreamBufferReceive(bleIn, &c, 1, 0) == 1) {
@@ -1180,7 +1087,16 @@ void setup() {
   pinMode(BUTTON, INPUT_PULLUP);
 
   prefs.begin("companion");
-  rotation = prefs.getUChar("rot", 3);
+  rotation = prefs.getUChar("rot", 3) & 3;
+  portrait = !(rotation & 1);
+  W = portrait ? 80 : 160;
+  H = portrait ? 160 : 80;
+  DETAIL_LINES = portrait ? 4 : 3;
+  ASK_LINES = portrait ? 10 : 3;
+  DETAIL_H = DETAIL_LINES * LINE;
+  ASK_H = ASK_LINES * LINE;
+  ZEN_W = W;
+  ZEN_H = H;
   lcd.init();
   lcd.setRotation(rotation);
   lcd.fillScreen(TFT_BLACK);
@@ -1189,7 +1105,7 @@ void setup() {
   saverBuf = (uint16_t *)ps_malloc(W * H * 2);
 
   lv_init();
-  static lv_color_t draw[W * H];
+  static lv_color_t draw[PIXELS];
   static lv_disp_draw_buf_t buffer;
   lv_disp_draw_buf_init(&buffer, draw, NULL, W * H);
   static lv_disp_drv_t display;
@@ -1218,7 +1134,7 @@ void loop() {
   handleBle();
   handleButton();
   uint32_t now = millis();
-  if (q.active && now - q.start >= q.timeout) answer("pc");
+  if (q.active && now - q.start >= ASK_SHOWN) hideQuestion();
 
   static uint32_t lastMount = 0;
   if (!sdOk && now - lastMount > 5000) {
@@ -1233,15 +1149,12 @@ void loop() {
   static uint32_t lastUi = 0;
   if (now - lastUi >= 50) {
     lastUi = now;
-    if (!lv_obj_has_flag(flashBox, LV_OBJ_FLAG_HIDDEN) && now >= flashUntil) show(flashBox, false);
     if (q.active) {
       uint32_t elapsed = now - q.start;
-      lv_bar_set_value(askLeft, elapsed < q.timeout ? 100 - (uint64_t)elapsed * 100 / q.timeout : 0, LV_ANIM_OFF);
-      lv_arc_set_value(askHold, holdStart ? min<uint32_t>(100, (now - holdStart) / 12) : 0);
       lv_obj_set_style_bg_color(lv_obj_get_child(ask, 0), (now / 300) % 2 ? C_YELLOW : lv_color_hex(0xE0B020), 0);
       lv_obj_t *clip = lv_obj_get_parent(askText);
       int lines = (lv_obj_get_height(askText) + LINE - 1) / LINE;
-      if (lines > 3) lv_obj_scroll_to_y(clip, min<int>(lines - 3, elapsed / 1500 % (lines - 3 + 1)) * LINE, LV_ANIM_ON);
+      if (lines > ASK_LINES) lv_obj_scroll_to_y(clip, min<int>(lines - ASK_LINES, elapsed / 1500 % (lines - ASK_LINES + 1)) * LINE, LV_ANIM_ON);
     }
     if (!q.active && quiet(state) && now - quietSince > SAVER_AFTER && page != PG_SAVER) saverShowing = true;
     if (page == PG_STATUS) updateStatus();

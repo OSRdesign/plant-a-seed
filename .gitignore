@@ -7,6 +7,8 @@ __pycache__/
 sprites/out/
 host/stats.json
 *.bak
+local/
+RESUME.md
 host/usage.json
 host/ble.json
 host/ble.tmp

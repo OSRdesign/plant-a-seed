@@ -7,7 +7,7 @@
 // The raked sand is kept in a small 4-colour picture (3 KB, only while this screensaver is in use).
 #pragma once
 
-static const int ZEN_W = 160, ZEN_H = 80;
+static int ZEN_W = 160, ZEN_H = 80;  // set at start to the screen: 160x80, or 80x160 upright
 static const int MAX_ROCKS = 9, MAX_STROKES = 40;
 static const float SALUTE_FOR = 20;   // seconds, before the next garden
 static const uint8_t ZEN_FORMAT = 3;  // of what is saved
@@ -236,7 +236,7 @@ static void zenStep(float dt) {
       break;
     }
     case ZEN_HOME:
-      if (zenWalk(ZEN_W - 17, 62, 21 * dt)) {
+      if (zenWalk(ZEN_W - 17, ZEN_H - 18, 21 * dt)) {
         zen.phase = ZEN_DONE;
         zen.timer = 0;
       }

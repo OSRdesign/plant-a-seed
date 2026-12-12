@@ -114,8 +114,8 @@ def main():
         frames.append(card)
     save_gif(frames, DOCS / "scenes.gif", 200)
 
-    sheet([("think", "thinking"), ("type", "coding"), ("run", "running"), ("done", "done"),
-           ("ask", "may I?"), ("monitor", "your PC")], 3, DOCS / "companion.png", "A companion while you work")
+    sheet([("type", "coding"), ("run", "running"), ("done", "done"),
+           ("ask", "needs you"), ("monitor", "your PC"), ("stats", "your plan")], 3, DOCS / "companion.png", "A companion while you work")
     sheet([("garden1", "the day you plant it"), ("garden2", "a few days in"),
            ("garden3", "summer"), ("garden4", "spring")], 2, DOCS / "garden.png", "...and the rest you find out by staying")
     print("renders written to", DOCS)

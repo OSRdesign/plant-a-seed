@@ -13,7 +13,10 @@
     status                         how the bridge reaches the screen
     demo                           show a few states on the screen
     ask-test                       put a harmless permission question on the screen and report the answer
-    ble-key                        cyd on USB: give it a wireless key (once per board)
+    ble-key                        board on USB: give it a wireless key (once per board)
+    ble-pair                       board on USB: the key, then open pairing (the board shows a six-digit code)
+    ble-reset                      board on USB: it forgets its paired computers and the key (so does this computer)
+    saver CHOICE                   dongle-lvgl on USB: what the screensaver keeps: all, 1..5, or zen
     ble-test [--board NAME]        reach a cyd over Bluetooth (default: the last one set up or used)
     ble-forget --board NAME        remove a board's key from this computer
 
@@ -266,6 +269,33 @@ def cmd_ble_key(_):
     subprocess.run([sys.executable, str(HOST / "ble_setup.py")], check=True)
 
 
+def cmd_ble_pair(_):
+    stop_bridge()
+    subprocess.run([sys.executable, str(HOST / "ble_setup.py"), "--pair"], check=True)
+
+
+def cmd_ble_reset(_):
+    stop_bridge()
+    subprocess.run([sys.executable, str(HOST / "ble_setup.py"), "--forget"], check=True)
+
+
+def cmd_saver(a):
+    stop_bridge()
+    sys.path.insert(0, str(HOST))
+    from device import open_usb
+    value = {"all": -1, "zen": 100}.get(a.choice.lower())
+    if value is None:
+        value = int(a.choice) - 1 if a.choice.isdigit() and 1 <= int(a.choice) <= 5 else None
+    if value is None:
+        sys.exit("CHOICE is all, zen, or a scene number from 1 to 5.")
+    s = open_usb()
+    if not s:
+        sys.exit("Board not found over USB.")
+    s.write(f"SAVER\t{value}\n".encode())
+    time.sleep(0.5)
+    print("Screensaver:", a.choice)
+
+
 def cmd_ble_test(a):
     stop_bridge()
     sys.path.insert(0, str(HOST))
@@ -302,7 +332,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("check", "packages", "identify", "backup", "flash", "restore", "hello", "content", "connect",
-                 "bridge", "status", "demo", "ask-test", "ble-key", "ble-test", "ble-forget"):
+                 "bridge", "status", "demo", "ask-test", "ble-key", "ble-pair", "ble-reset", "saver", "ble-test", "ble-forget"):
         p = sub.add_parser(name)
         if name in ("identify", "backup", "flash", "restore", "hello"):
             p.add_argument("--port", required=True)
@@ -310,6 +340,8 @@ def main():
             p.add_argument("--board", required=name == "ble-forget")
         if name == "flash":
             p.add_argument("--board", required=True, choices=BOARDS)
+        if name == "saver":
+            p.add_argument("choice")
         if name == "restore":
             p.add_argument("--file", required=True)
         if name == "connect":

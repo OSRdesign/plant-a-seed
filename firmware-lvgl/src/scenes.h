@@ -32,13 +32,20 @@ struct Ink {
     if (dim > 0) v = mix(v, {8, 10, 34}, dim);
     return s.color565((int)v.r, (int)v.g, (int)v.b);
   }
-  static int sx(float x) { return lroundf(x); }
-  static int sy(float y) { return lroundf(y); }
-  void rect(float x, float y, float w, float h, RGB col) { s.fillRect(sx(x), sy(y), max(1, sx(w)), max(1, (int)lroundf(h)), c(col)); }
-  void soft(float x, float y, float w, float h, float r, RGB col) { s.fillRoundRect(sx(x), sy(y), sx(w), lroundf(h), sx(r), c(col)); }
-  void circle(float x, float y, float r, RGB col) { s.fillCircle(sx(x), sy(y), sx(r), c(col)); }
-  void ring(float x, float y, float r, RGB col) { s.drawCircle(sx(x), sy(y), sx(r), c(col)); }
-  void ellipse(float x, float y, float rx, float ry, RGB col) { s.fillEllipse(sx(x), sy(y), sx(rx), lroundf(ry), c(col)); }
+  float ox, oy;  // where the world's (0, 0) is on the canvas: a portrait canvas looks at a window of the scene
+  int sx(float x) const { return lroundf(x + ox); }
+  int sy(float y) const { return lroundf(y + oy); }
+  float left() const { return -ox; }  // the world's edges as the canvas sees them
+  float top() const { return -oy; }
+  float w() const { return s.width(); }
+  float h() const { return s.height(); }
+  float right() const { return s.width() - ox; }
+  float bottom() const { return s.height() - oy; }
+  void rect(float x, float y, float w, float h, RGB col) { s.fillRect(sx(x), sy(y), max(1, (int)lroundf(w)), max(1, (int)lroundf(h)), c(col)); }
+  void soft(float x, float y, float w, float h, float r, RGB col) { s.fillRoundRect(sx(x), sy(y), lroundf(w), lroundf(h), lroundf(r), c(col)); }
+  void circle(float x, float y, float r, RGB col) { s.fillCircle(sx(x), sy(y), lroundf(r), c(col)); }
+  void ring(float x, float y, float r, RGB col) { s.drawCircle(sx(x), sy(y), lroundf(r), c(col)); }
+  void ellipse(float x, float y, float rx, float ry, RGB col) { s.fillEllipse(sx(x), sy(y), lroundf(rx), lroundf(ry), c(col)); }
   void dot(float x, float y, int size, RGB col) { s.fillRect(sx(x), sy(y), size, size, c(col)); }
   void tri(float x0, float y0, float x1, float y1, float x2, float y2, RGB col) {
     s.fillTriangle(sx(x0), sy(y0), sx(x1), sy(y1), sx(x2), sy(y2), c(col));
@@ -47,12 +54,12 @@ struct Ink {
     s.drawWideLine(sx(x), sy(y), sx(x2), sy(y2), thick, c(col));
   }
   void sky(RGB up, RGB down) {  // a soft gradient over the whole picture
-    for (int row = 0; row < s.height(); row++) s.drawFastHLine(0, row, s.width(), c(mix(up, down, (row + 22) / 85.0f)));
+    for (int row = 0; row < s.height(); row++) s.drawFastHLine(0, row, s.width(), c(mix(up, down, (row - oy + 22) / 85.0f)));
   }
   void stars(float f, int seed, int count, float speed, RGB col, float height) {  // speed: widths per 8 s
     for (int i = 0; i < count; i++) {
-      float x = wrapf(noise(i, seed) * 160 - f * speed * 2, 160);
-      dot(x, noise(i, seed + 1) * height, i % 7 ? 1 : 2, col);
+      float x = left() + wrapf(noise(i, seed) * w() - f * speed * 2, w());
+      dot(x, top() + noise(i, seed + 1) * (height - top()), i % 7 ? 1 : 2, col);
     }
   }
 
@@ -141,13 +148,13 @@ static void sceneWish(Ink &d, float f) {
   d.sky(high, low);
   if (waiting) {
     if (night > 0.6f)
-      for (int i = 0; i < 34; i++) d.dot(noise(i, 8) * 160, noise(i, 18) * 30, 1, WHITE_C);
+      for (int i = 0; i < 34; i++) d.dot(d.left() + noise(i, 8) * d.w(), d.top() + noise(i, 18) * (30 - d.top()), 1, WHITE_C);
     float arc = wrapf(span(f, 48, 96) * 3, 1);
-    float x = arc * 190 - 15, y = 34 - sinf(arc * PI) * 42;
+    float x = d.left() + arc * (d.w() + 30) - 15, y = 34 - sinf(arc * PI) * 42;
     d.circle(x, y, 6, night > 0.5f ? RGB{240, 240, 210} : YELLOW_C);
   } else {
-    d.circle(146, 10, 9, mix(low, {255, 225, 110}, 0.35f));
-    d.circle(146, 10, 7, {255, 225, 110});
+    d.circle(d.right() - 14, 10, 9, mix(low, {255, 225, 110}, 0.35f));
+    d.circle(d.right() - 14, 10, 7, {255, 225, 110});
     if (cold < 0.3f) {
       float cx = wrapf(30 + f * 0.35f, 210) - 25;
       d.ellipse(cx, 6, 13, 5, {244, 250, 255});
@@ -160,7 +167,7 @@ static void sceneWish(Ink &d, float f) {
   RGB ground = mix(mix({80, 150, 70}, {150, 130, 60}, span(f, 134, 150) - span(f, 188, 200)), {225, 232, 245}, s.snow);
   ground = mix(ground, {20, 40, 40}, night * 0.6f);
   for (int i = -1; i < 4; i++) d.ellipse(i * SPACING / 2 + 20 - wrapf(pan / 2, SPACING / 2), 70, 40, 14, mix(ground, low, 0.35f));
-  d.rect(0, 64, 160, 18, ground);
+  d.rect(d.left(), 64, d.w(), d.bottom() - 62, ground);
   for (int i = 0; i < 22; i++) {
     float gx = wrapf(i * 29 % (int)SPACING - pan, SPACING);
     for (float base : {gx, gx + SPACING}) {
@@ -184,7 +191,7 @@ static void sceneWish(Ink &d, float f) {
     }
   if (f >= 164 && f < 192)  // snow
     for (int i = 0; i < 70; i++) {
-      float x = wrapf(i * 53 + sinf((f + i) / 4) * 3, 160), y = wrapf(i * 31 + f * 2, 80);
+      float x = d.left() + wrapf(i * 53 + sinf((f + i) / 4) * 3, d.w()), y = d.top() + wrapf(i * 31 + f * 2, d.h());
       d.dot(x, y, i % 3 ? 2 : 3, WHITE_C);
     }
 
@@ -268,14 +275,15 @@ static void sceneSpace(Ink &d, float f) {
   d.sky({3, 4, 16}, {18, 14, 46});
   d.stars(f, 1, 70, 1, {110, 110, 150}, 80);
   d.stars(f, 2, 28, 2, WHITE_C, 80);
-  d.circle(30, 10, 6, {200, 150, 110});  // a far moon
-  d.circle(28, 8, 2, {170, 125, 95});
-  d.circle(144, 78, 35, {55, 70, 150});  // atmosphere, then the planet
-  d.circle(144, 78, 32, {70, 105, 200});
-  d.ellipse(131, 58, 9, 5, GREEN_C);
-  d.ellipse(149, 71, 10, 5, GREEN_C);
-  d.ellipse(124, 74, 5, 3, GREEN_C);
-  d.ellipse(143, 51, 8, 2, {225, 235, 250});
+  d.circle(d.left() + 14, 10, 6, {200, 150, 110});  // a far moon
+  d.circle(d.left() + 12, 8, 2, {170, 125, 95});
+  float pdx = d.right() - 16 - 144, pdy = d.bottom() - 2 - 78;  // the planet sits in the bottom right corner
+  d.circle(144 + pdx, 78 + pdy, 35, {55, 70, 150});  // atmosphere, then the planet
+  d.circle(144 + pdx, 78 + pdy, 32, {70, 105, 200});
+  d.ellipse(131 + pdx, 58 + pdy, 9, 5, GREEN_C);
+  d.ellipse(149 + pdx, 71 + pdy, 10, 5, GREEN_C);
+  d.ellipse(124 + pdx, 74 + pdy, 5, 3, GREEN_C);
+  d.ellipse(143 + pdx, 51 + pdy, 8, 2, {225, 235, 250});
   float rx = -30 + wrapf(t * 2, 1) * 230;  // a rocket flies past twice per loop
   d.tri(rx, 9, rx - 6 - fmodf(f, 3) * 2, 11, rx, 13, YELLOW_C);
   d.soft(rx, 8, 13, 6, 1, GREY_C);
@@ -283,11 +291,11 @@ static void sceneSpace(Ink &d, float f) {
   d.tri(rx, 8, rx + 4, 8, rx - 2, 4, RED_C);
   d.circle(rx + 8, 11, 1.8f, BLUE_C);
   float x = 62 + sinf(t * TWO_PI) * 18, y = 32 + sinf(t * TWO_PI * 2) * 9;
-  float mx = x * 0.5f, my = y + 34 + sinf(t * TWO_PI * 3) * 6;  // tether, as a smooth curve
-  float px = 0, py = 76;
+  float mx = (x + d.left()) * 0.5f, my = y + 34 + sinf(t * TWO_PI * 3) * 6;  // tether, as a smooth curve
+  float px = d.left(), py = d.bottom() - 4;
   for (int i = 1; i <= 12; i++) {
     float k = i / 12.0f, j = 1 - k;
-    float nx = 2 * j * k * mx + k * k * x, ny = j * j * 76 + 2 * j * k * my + k * k * (y + 8);
+    float nx = d.left() + 2 * j * k * (mx - d.left()) + k * k * (x - d.left()), ny = j * j * (d.bottom() - 4) + 2 * j * k * my + k * k * (y + 8);
     d.line(px, py, nx, ny, 1, GREY_C);
     px = nx;
     py = ny;
@@ -301,20 +309,20 @@ static void sceneSpace(Ink &d, float f) {
 static void sceneCampfire(Ink &d, float f) {
   d.sky({4, 6, 22}, {26, 30, 62});
   for (int i = 0; i < 60; i++)
-    if (((int)(f / 5) + i) % 7) d.dot(noise(i, 3) * 160, noise(i, 4) * 38, i % 9 ? 1 : 2, i % 3 ? WHITE_C : RGB{130, 130, 170});
-  d.circle(139, 12, 7, {250, 240, 190});
-  d.circle(142.5f, 9.5f, 6, {7, 9, 28});
+    if (((int)(f / 5) + i) % 7) d.dot(d.left() + noise(i, 3) * d.w(), d.top() + noise(i, 4) * (38 - d.top()), i % 9 ? 1 : 2, i % 3 ? WHITE_C : RGB{130, 130, 170});
+  d.circle(d.right() - 21, 12, 7, {250, 240, 190});
+  d.circle(d.right() - 17.5f, 9.5f, 6, {7, 9, 28});
   if (f >= 30 && f < 42) {  // shooting star
     float k = f - 30;
-    d.line(20 + k * 7, 4 + k * 2, 32 + k * 7, 8 + k * 2, 1, WHITE_C);
+    d.line(d.left() + 20 + k * 7, 4 + k * 2, d.left() + 32 + k * 7, 8 + k * 2, 1, WHITE_C);
   }
-  const float pines[][2] = {{6, 34}, {20, 24}, {33, 17}, {132, 18}, {146, 32}, {158, 22}};
+  const float pines[][2] = {{6, 34}, {20, 24}, {33, 17}, {-28, 18}, {-14, 32}, {-2, 22}};  // from the left or (negative) right edge
   for (auto &p : pines) {
-    float x = p[0], h = p[1];
+    float x = p[0] < 0 ? d.right() + p[0] : d.left() + p[0], h = p[1];
     d.tri(x - 9, 68, x, 68 - h, x + 9, 68, {18, 62, 46});
     d.tri(x - 7, 68 - h * 0.4f, x, 68 - h * 1.12f, x + 7, 68 - h * 0.4f, {22, 74, 54});
   }
-  d.rect(0, 68, 160, 14, {40, 28, 20});
+  d.rect(d.left(), 68, d.w(), d.bottom() - 66, {40, 28, 20});
   float flick = sinf(f * 1.9f) * 2 + sinf(f * 3.1f);
   d.ellipse(80, 66, 28 + flick, 10, {62, 36, 24});  // glow
   d.ellipse(80, 66, 19 + flick, 7, {105, 52, 22});
@@ -352,8 +360,8 @@ static void sceneBugHunt(Ink &d, float f) {
   d.circle(40, 12, 8, {245, 225, 190});
   for (int i = 0; i < 3; i++) d.ellipse(wrapf(i * 80 - f * 1.5f + 40, 240) - 40, 70, 45, 28, {34, 48, 78});
   for (int i = 0; i < 3; i++) d.ellipse(wrapf(i * 80 - f * 3, 240) - 25, 71, 35, 19, {25, 72, 62});
-  d.rect(0, 66, 160, 16, {60, 66, 78});
-  d.rect(0, 66, 160, 1, GREY_C);
+  d.rect(d.left(), 66, d.w(), d.bottom() - 64, {60, 66, 78});
+  d.rect(d.left(), 66, d.w(), 1, GREY_C);
   for (int i = 0; i < 9; i++) d.soft(wrapf(i * 20 - f * 4, 180) - 10, 72, 8, 1.5f, 0.5f, GREY_C);
   float jump = 0;
   for (int start : {0, 40}) {  // two bugs per loop, each meets the hero at x = 34
@@ -373,7 +381,7 @@ static void sceneBugHunt(Ink &d, float f) {
   d.hero(24, 49 - jump, jump > 18 ? HAPPY : OPEN, 1, jump > 1 ? -5 : (step ? -2 : 2), jump > 1 ? -5 : (step ? 2 : -2),
          jump > 1 ? 0 : 1 + step);
   int score = (int)f / 8;
-  for (int i = 0; i < 10; i++) d.soft(106 + i * 5, 4, 3, 5, 0.5f, i < score ? YELLOW_C : RGB{60, 66, 90});
+  for (int i = 0; i < 10; i++) d.soft(d.right() - 54 + i * 5, d.top() + 4, 3, 5, 0.5f, i < score ? YELLOW_C : RGB{60, 66, 90});
 }
 
 // ---- deep dive ----------------------------------------------------------------
@@ -382,15 +390,16 @@ static void sceneDive(Ink &d, float f) {
   d.sky({22, 92, 140}, {4, 22, 54});
   for (int i = 0; i < 3; i++) {  // light from above
     float x = 30 + i * 45 + sinf(t * TWO_PI + i * 2) * 8;
-    d.tri(x, 0, x + 7, 0, x - 7, 26 - i * 4, mix({22, 92, 140}, {130, 205, 235}, 0.22f - i * 0.04f));
+    d.tri(x, d.top(), x + 7, d.top(), x - 7, 26 - i * 4, mix({22, 92, 140}, {130, 205, 235}, 0.22f - i * 0.04f));
   }
-  d.rect(0, 70, 160, 12, {150, 125, 80});
-  for (int i = 0; i < 7; i++) d.ellipse(i * 26 + 6, 70, 13, 2 + i % 3, {150, 125, 80});
-  const float weeds[] = {8, 18, 30, 128, 140, 150};
+  d.rect(d.left(), 70, d.w(), d.bottom() - 68, {150, 125, 80});
+  for (int i = 0; i < 7; i++) d.ellipse(d.left() + i * 26 + 6, 70, 13, 2 + i % 3, {150, 125, 80});
+  const float weeds[] = {8, 18, 30, -32, -20, -10};  // from the left or (negative) right edge
   for (int i = 0; i < 6; i++) {
-    float px = weeds[i], py = 72;
+    float wx = weeds[i] < 0 ? d.right() + weeds[i] : d.left() + weeds[i];
+    float px = wx, py = 72;
     for (float y = 68; y > 36 + i % 3 * 8; y -= 4) {
-      float x = weeds[i] + sinf(t * TWO_PI * 2 + y / 7 + i) * 3;
+      float x = wx + sinf(t * TWO_PI * 2 + y / 7 + i) * 3;
       d.line(px, py, x, y, 2, i % 2 ? RGB{40, 140, 80} : RGB{30, 112, 72});
       px = x;
       py = y;
@@ -420,7 +429,9 @@ static void sceneDive(Ink &d, float f) {
 
 // Draw a scene, `ms` after it began.
 static void drawScene(LGFX_Sprite &s, int scene, uint32_t ms) {
-  Ink d{s};
+  const float window[] = {45, 40, 28, 10, 30};  // portrait: which 80 columns of the scene to show
+  bool tall = s.height() > s.width();
+  Ink d{s, 0, tall ? -window[scene % 5] : 0, tall ? 36.0f : 0.0f};
   float f = wrapf(ms / 100.0f, scene == 0 ? 240 : 80);
   switch (scene) {
     case 0: sceneWish(d, f); break;

@@ -3,9 +3,9 @@
     python plant.py              do everything, asking before each change
     python plant.py --no-flash   the board already runs this firmware
     python plant.py --board cyd  skip the question: cyd or dongle
-    python plant.py --classic    dongle: flash the first firmware (no LVGL, no Bluetooth)
+    python plant.py --classic    dongle: flash the first firmware (no LVGL, no Bluetooth, button answers permissions)
 
-Dongle (ESP32-S3, LVGL firmware with Bluetooth): install the Python packages, flash the firmware, draw the
+Dongle (ESP32-S3, LVGL firmware with Bluetooth, display only: you answer on the computer): install the Python packages, flash the firmware, draw the
 animations, copy them and this whole project to the SD card, connect Claude Code.
 CYD (ESP32-2432S028): install the packages, back up and flash the firmware,
 connect Claude Code with its status line. Bluetooth: `python host/setup.py ble-key`.
@@ -89,6 +89,18 @@ def lacks_wireless_key(port):
         return True
 
 
+def bluetooth():
+    """Dongle on USB: give it a key, open pairing, wait for the computer's side, then try the wireless link."""
+    setup = ROOT / "host" / "setup.py"
+    print("\nThe dongle must be on USB. Pairing opens for two minutes and the dongle shows a six-digit code.")
+    run(setup, "ble-pair")
+    input("Now, in this computer's Bluetooth settings, add the dongle and type the code. Then press Enter...")
+    try:
+        run(setup, "ble-test")
+    except subprocess.CalledProcessError:
+        print("The wireless test failed. Run `python host/setup.py ble-pair` and pair again (the code is shown on the dongle).")
+
+
 def cyd_setup(no_flash):
     needs_key = True
     setup = ROOT / "host" / "setup.py"
@@ -133,14 +145,17 @@ def main():
     run(ROOT / "host" / "upload_sprites.py")
     print("\nPacking this project onto the card, so it can seed another computer...")
     run(ROOT / "host" / "pack_card.py")
+    classic = "--classic" in sys.argv
     if ask("\nConnect Claude Code, in all your projects?"):
-        button = ask("Also let the dongle's button ALLOW or DENY Claude Code permission requests?", default=False)
+        if classic:
+            button = ask("Also let the dongle's button ALLOW or DENY Claude Code permission requests?", default=False)
+        else:  # the dongle only displays: it shows what Claude asks and draws your attention, you answer on the computer
+            button = ask("Show on the dongle what Claude is asking for? (you still answer on the computer)")
         run(ROOT / "host" / "install.py", "--global", *([] if button else ["--no-button"]))
+    if not classic and ask("\nSet up Bluetooth now, so the dongle works without the cable (powered from a charger)?"):
+        bluetooth()
     print("\nReady. Start Claude Code and send a prompt, then tap the dongle's button to reach the\n"
           "garden page and hold it there to plant your seed.")
-    if "--classic" not in sys.argv:
-        print("For Bluetooth, pair the dongle in the computer's settings, then run:\n"
-              "python host/setup.py ble-key (with the dongle on USB).")
 
 
 if __name__ == "__main__":
