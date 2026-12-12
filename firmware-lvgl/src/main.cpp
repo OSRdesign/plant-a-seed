@@ -57,6 +57,7 @@ static uint8_t rotation = 3;
 
 #include "../../firmware-cyd/src/ble.h"
 #include "../../firmware/src/garden.h"
+#include "zen.h"
 
 // ---------------------------------------------------------------- state
 
@@ -117,7 +118,10 @@ static uint32_t pressedAt = 0, tapAt = 0;
 // Screensaver scenes are streamed from the SD card (/anim/saverN.anm).
 static const uint32_t SAVER_AFTER = 30000, SCENE_TIME = 24000;
 static File saverFile;
-static int saverCount = 0, saverScene = -1, saverFrame = -1, saverNext = 0;
+static const int ZEN_ID = 100;  // what is kept: -1 the SD scenes in turn, 0.. one of them, ZEN_ID the zen garden
+static int saverChoice = -1, saverCount = 0, saverScene = -1, saverFrame = -1, saverNext = 0;
+static uint32_t tagUntil = 0;
+static LGFX_Sprite *zenCanvas = nullptr;
 static uint8_t saverHead[8];
 static uint32_t sceneStart = 0;
 static bool saverShowing = false;
@@ -302,7 +306,7 @@ static lv_chart_series_t *netSeries;
 static lv_obj_t *levelLabel, *levelBar, *tile[3], *useBar[2], *useText[2], *ribbon, *workText;
 
 // Garden / saver
-static lv_obj_t *gardenImg, *saverImg, *saverNone;
+static lv_obj_t *gardenImg, *saverImg, *saverNone, *saverTag, *saverTagLabel;
 static lv_img_dsc_t gardenDsc, saverDsc;
 static uint16_t *saverBuf = nullptr;
 
@@ -459,8 +463,13 @@ static void buildPictures(lv_obj_t *garden, lv_obj_t *top) {
   saverNone = text(top, 0, 34, &lv_font_montserrat_12, C_MUTED, "no scenes on the SD card");
   lv_obj_set_width(saverNone, W);
   lv_obj_set_style_text_align(saverNone, LV_TEXT_ALIGN_CENTER, 0);
+  saverTag = box(top, 14, 62, 132, 15, lv_color_hex(0x000000), 7, 200);
+  saverTagLabel = text(saverTag, 0, 1, &lv_font_montserrat_12, C_TEXT);
+  lv_obj_set_width(saverTagLabel, 132);
+  lv_obj_set_style_text_align(saverTagLabel, LV_TEXT_ALIGN_CENTER, 0);
   show(saverImg, false);
   show(saverNone, false);
+  show(saverTag, false);
 }
 
 static void buildBluetooth(lv_obj_t *v) {
@@ -745,18 +754,64 @@ static void updateBluetooth() {
 
 // ---------------------------------------------------------------- screensaver (SD scenes)
 
-static bool paintSaver() {
-  if (!saverCount || !saverBuf) return false;
-  if (saverScene < 0 || millis() - sceneStart >= SCENE_TIME) {
-    closeSaver();
-    int scene = saverNext++ % saverCount;
-    saverFile = SD_MMC.open(saverPath(scene));
-    if (!saverFile || saverFile.read(saverHead, 8) != 8 || memcmp(saverHead, "ANM1", 4) != 0 || saverHead[4] != W ||
-        saverHead[5] != H || !saverHead[6] || !saverHead[7])
+static bool openScene(int scene) {
+  closeSaver();
+  saverFile = SD_MMC.open(saverPath(scene));
+  if (!saverFile || saverFile.read(saverHead, 8) != 8 || memcmp(saverHead, "ANM1", 4) != 0 || saverHead[4] != W ||
+      saverHead[5] != H || !saverHead[6] || !saverHead[7])
+    return false;
+  saverScene = scene;
+  sceneStart = millis();
+  return true;
+}
+
+static void showTag(const String &s) {
+  put(saverTagLabel, s);
+  show(saverTag, true);
+  tagUntil = millis() + 1800;
+}
+
+static String choiceName(int c) {
+  return c == ZEN_ID ? String("Zen garden") : c >= 0 ? "Scene " + String(c + 1) + " of " + String(saverCount) : String("All scenes");
+}
+
+// Double tap on the screensaver page: all scenes, each one in turn, then the zen garden, then all again.
+static void cycleSaverChoice() {
+  int next = saverChoice < 0 ? (saverCount ? 0 : ZEN_ID) : saverChoice == ZEN_ID ? -1 : saverChoice + 1 < saverCount ? saverChoice + 1 : ZEN_ID;
+  saverChoice = next;
+  prefs.putChar("saver", saverChoice);
+  closeSaver();
+  showTag(choiceName(saverChoice));
+}
+
+static bool paintZen() {
+  if (!zenReady()) return false;
+  if (!zenCanvas) {
+    zenCanvas = new LGFX_Sprite(&lcd);
+    zenCanvas->setColorDepth(16);
+    if (!zenCanvas->createSprite(W, H)) {
+      delete zenCanvas;
+      zenCanvas = nullptr;
       return false;
-    saverScene = scene;
-    sceneStart = millis();
+    }
   }
+  zenTick();
+  drawZen(*zenCanvas);
+  memcpy(saverBuf, zenCanvas->getBuffer(), W * H * 2);  // the sprite already holds the bytes in LVGL's order
+  closeSaver();
+  lv_img_cache_invalidate_src(&saverDsc);
+  lv_obj_invalidate(saverImg);
+  return true;
+}
+
+static bool paintSaver() {
+  if (!saverBuf) return false;
+  if (saverChoice == ZEN_ID && paintZen()) return true;
+  if (!saverCount) return false;
+  int kept = saverChoice >= 0 && saverChoice < saverCount ? saverChoice : -1;
+  if (kept >= 0 ? saverScene != kept && !openScene(kept)
+                : (saverScene < 0 || millis() - sceneStart >= SCENE_TIME) && !openScene(saverNext++ % saverCount))
+    return false;
   int frame = (millis() - sceneStart) / (saverHead[7] * 10) % saverHead[6];
   if (frame != saverFrame) {
     const size_t size = W * H * 2;
@@ -774,7 +829,14 @@ static void updateSaver() {
   bool ok = wanted && paintSaver();
   show(saverImg, ok);
   show(saverNone, wanted && !ok && page == PG_SAVER);
-  if (!wanted) closeSaver();
+  if (!wanted) {
+    closeSaver();
+    if (zen.sand) zenFree();  // the sand is only kept while the zen garden is on show
+  }
+  if (tagUntil && (millis() > tagUntil || page != PG_SAVER)) {
+    tagUntil = 0;
+    show(saverTag, false);
+  }
 }
 
 // ---------------------------------------------------------------- button
@@ -824,7 +886,7 @@ static void handleButton() {
     return;
   }
 
-  // A tap on the Bluetooth page waits a moment: two taps there open the pairing window.
+  // A tap on the Bluetooth or screensaver page waits a moment: two taps there do something else.
   if (singleAt && now - singleAt > 320) {
     singleAt = 0;
     setPage((page + 1) % PAGE_COUNT);
@@ -861,11 +923,15 @@ static void handleButton() {
       show(recapBox, false);
     } else if (saverShowing) {
       saverShowing = false;  // the first tap only wakes the screen
-    } else if (page == PG_BLUETOOTH) {
+    } else if (page == PG_BLUETOOTH || page == PG_SAVER) {
       if (singleAt) {
-        singleAt = 0;
-        pairingUntil = millis() + PAIRING_TIME;  // the second tap
-        bleChanged = true;
+        singleAt = 0;  // the second tap
+        if (page == PG_SAVER) {
+          cycleSaverChoice();
+        } else {
+          pairingUntil = millis() + PAIRING_TIME;
+          bleChanged = true;
+        }
       } else {
         singleAt = now;
       }
@@ -946,7 +1012,7 @@ static void handleLine(const String &line, bool wireless) {
   String p[12];
   int n = split(line, p, 12);
   // Files, screenshots and the key are for the cable only.
-  if (wireless && (p[0] == "KEY" || p[0] == "PUT" || p[0] == "SHOT" || p[0] == "PEEK" || p[0] == "LETTER")) return;
+  if (wireless && (p[0] == "KEY" || p[0] == "PUT" || p[0] == "SHOT" || p[0] == "PEEK" || p[0] == "LETTER" || p[0] == "SAVER" || p[0] == "ZEN")) return;
   if (p[0] == "AUTH" && n >= 2) {
     if (wireless && bleHasKey) bleSend("AUTH\t" + sign("A|" + p[1]));
   } else if (p[0] == "KEY" && n >= 2) {
@@ -1049,6 +1115,20 @@ static void handleLine(const String &line, bool wireless) {
     lv_timer_handler();
     lv_refr_now(NULL);
     dumpShot();
+  } else if (p[0] == "SAVER" && n >= 2) {  // for tests: SAVER choice (-1 all, 0.. a scene, 100 zen). Changes the saved choice.
+    saverChoice = p[1].toInt();
+    prefs.putChar("saver", saverChoice);
+    closeSaver();
+    setPage(PG_SAVER);
+    showTag(choiceName(saverChoice));
+  } else if (p[0] == "ZEN" && n >= 3) {  // for tests: ZEN seconds rocks. Replaces the saved zen garden.
+    if (zenReady()) {
+      zenPlan(p[2].toInt());
+      for (long i = p[1].toInt() * 20L; i > 0; i--) zenStep(0.05f);
+      zenSave();
+      Serial.printf("ZEN phase=%d rocks=%d/%d stroke=%d/%d heap=%u\n", (int)zen.phase, zen.placed, zen.rockCount, zen.stroke,
+                    zen.strokeCount, (unsigned)ESP.getFreeHeap());
+    }
   } else if (p[0] == "TAP") {  // as if the button had been tapped (for screenshots)
     if (recapDue()) openRecap();
     else show(recapBox, false);
@@ -1135,6 +1215,7 @@ void setup() {
   mountSd();
   loadAnims();
   loadGarden();
+  saverChoice = prefs.getChar("saver", -1);
   bleBegin();
   stateSince = quietSince = millis();
 }

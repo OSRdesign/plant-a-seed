@@ -150,7 +150,8 @@ usage bars, a permission card with a hold-to-allow ring, and a Bluetooth page (t
 It keeps the same SD card and the same tree. Flash it with
 `python host/setup.py flash --board dongle-lvgl --port COMx` (hold the button while plugging in if the port is missing),
 then `python host/setup.py ble-key` once, and pair it in the computer's Bluetooth settings. Build it yourself with
-`pio run -d firmware-lvgl`. Not in it yet: the notes jar, the brake, the zen garden and live scenes.
+`pio run -d firmware-lvgl`. On the screensaver page, two taps choose what to keep: all the SD scenes in turn, one of them, or the zen garden
+(the mascot rakes the sand around its rocks, 160x80 version of the CYD's). Left out on purpose: the notes jar and the brake.
 
 ## The button
 
