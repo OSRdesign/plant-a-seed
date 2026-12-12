@@ -135,6 +135,14 @@ Then send Claude Code a prompt, tap the button four times, and **hold it to plan
 
 `python plant.py --no-flash` updates a dongle that already runs this firmware.
 
+## Plant it (CYD)
+
+Same command, then answer `cyd` (or `python plant.py --board cyd`). Plug the board in over USB (no button needed).
+It offers a full flash backup, writes `release/cyd/*.bin` (**replaces the board's firmware**), and connects
+Claude Code with the status line. For Bluetooth, pair the board in the computer's settings and run
+`python host/setup.py ble-key` once with it on USB. To rebuild the binaries: `pio run -d firmware-cyd`, then copy
+`bootloader.bin`, `partitions.bin` and `firmware.bin` from `firmware-cyd/.pio/build/cyd/` to `release/cyd/`.
+
 ## The button
 
 | When | Press | Effect |

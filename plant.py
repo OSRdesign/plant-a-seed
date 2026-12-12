@@ -1,10 +1,13 @@
 """Set up a dongle and this computer, from nothing to "hold to plant".
 
     python plant.py              do everything, asking before each change
-    python plant.py --no-flash   the dongle already runs this firmware
+    python plant.py --no-flash   the board already runs this firmware
+    python plant.py --board cyd  skip the question: cyd or dongle
 
-Steps: install the Python packages, flash the firmware, draw the animations,
-copy them and this whole project to the SD card, connect Claude Code.
+Dongle (ESP32-S3): install the Python packages, flash the firmware, draw the
+animations, copy them and this whole project to the SD card, connect Claude Code.
+CYD (ESP32-2432S028): install the packages, back up and flash the firmware,
+connect Claude Code with its status line. Bluetooth: `python host/setup.py ble-key`.
 Keep this folder where it is afterwards: Claude Code will point to it.
 """
 import subprocess
@@ -61,12 +64,47 @@ def flash():
     time.sleep(4)
 
 
+def pick_cyd_port():
+    from serial.tools import list_ports
+    found = [p for p in list_ports.comports() if p.vid and p.vid != 0x303A]
+    for p in found:
+        print(f"  {p.device}: {p.description}")
+    if len(found) != 1:
+        sys.exit(f"Expected one serial board (the CYD), found {len(found)}. Plug in only the CYD and retry.")
+    return found[0].device
+
+
+def cyd_setup(no_flash):
+    setup = ROOT / "host" / "setup.py"
+    if not no_flash:
+        print("\nPlug the CYD in with its USB cable (no button needed).")
+        input("Then press Enter...")
+        port = pick_cyd_port()
+        stop_bridge()
+        if ask(f"Back up the whole flash of {port} first (about 2 minutes, recommended)?"):
+            run(setup, "backup", "--port", port)
+        print(f"This replaces whatever firmware is on {port}.")
+        if not ask("Flash it?"):
+            sys.exit("Nothing was changed.")
+        run(setup, "flash", "--board", "cyd", "--port", port)
+    if ask("\nConnect Claude Code, in all your projects?"):
+        button = ask("Also let the screen's buttons ALLOW or DENY Claude Code permission requests?", default=False)
+        run(setup, "connect", "--statusline", *(["--button"] if button else []))
+    print("\nReady. Start Claude Code and send a prompt. For Bluetooth, pair the board in the computer's\n"
+          "settings, then run: python host/setup.py ble-key (with the board on USB).")
+
+
 def main():
     if sys.version_info < (3, 8):
         sys.exit("Python 3.8 or newer is needed.")
     if ask("Install the Python packages (pyserial, psutil, pillow, esptool)?"):
         run("-m", "pip", "install", "-r", ROOT / "requirements.txt")
     stop_bridge()
+    board = sys.argv[sys.argv.index("--board") + 1] if "--board" in sys.argv else None
+    while board not in ("cyd", "dongle"):
+        board = input("Which board? cyd (2.8\" touch screen) or dongle (ESP32-S3, 0.96\" screen) ").strip().lower()
+    if board == "cyd":
+        return cyd_setup("--no-flash" in sys.argv)
     if "--no-flash" not in sys.argv:
         flash()
     print("\nDrawing the animations...")
