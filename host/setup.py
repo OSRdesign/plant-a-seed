@@ -4,7 +4,7 @@
     packages                       install the Python packages
     identify --port P              ask the chip what it is (restarts the board, writes nothing)
     backup   --port P              save the whole flash to backup/ and verify it
-    flash    --port P --board B    write the ready-made firmware (B: cyd, dongle or dongle-lvgl). Replaces what is there
+    flash    --port P --board B    write the ready-made firmware (B: cyd, dongle, dongle-lvgl or tdisplay). Replaces what is there
     restore  --port P --file F     put a backup back
     hello    --port P              is the companion answering?
     content                        dongle only: draw the animations, copy them and the project to its SD card
@@ -40,6 +40,9 @@ BOARDS = {
     "cyd": {"chip": "ESP32", "mb": 4, "baud": "460800", "folder": "release/cyd",
             "parts": (("0x1000", "bootloader.bin"), ("0x8000", "partitions.bin"),
                       ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
+    "tdisplay": {"chip": "ESP32-S3", "mb": 16, "baud": "460800", "folder": "release/tdisplay",
+                 "parts": (("0x0", "bootloader.bin"), ("0x8000", "partitions.bin"),
+                           ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
     "dongle-lvgl": {"chip": "ESP32-S3", "mb": 16, "baud": "460800", "folder": "release/dongle-lvgl",
                     "parts": (("0x0", "bootloader.bin"), ("0x8000", "partitions.bin"),
                               ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},

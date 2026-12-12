@@ -2,7 +2,7 @@
 
     python plant.py              do everything, asking before each change
     python plant.py --no-flash   the board already runs this firmware
-    python plant.py --board cyd  skip the question: cyd or dongle
+    python plant.py --board cyd  skip the question: cyd, dongle or tdisplay (LilyGO T-Display S3)
     python plant.py --classic    dongle: flash the first firmware (no LVGL, no Bluetooth, button answers permissions)
 
 Dongle (ESP32-S3, LVGL firmware with Bluetooth, display only: you answer on the computer): install the Python packages, flash the firmware, draw the
@@ -47,17 +47,17 @@ def ports():
     return [p for p in list_ports.comports() if p.vid == 0x303A]
 
 
-def flash():
-    print("\nPlug the dongle in WHILE HOLDING its button (this puts it in download mode).")
+def flash(tdisplay=False):
+    print("\nPlug the board in WHILE HOLDING its button (BOOT on the T-Display; this puts it in download mode).")
     input("Then press Enter...")
     found = ports()
     if len(found) != 1:
         sys.exit(f"Expected one ESP32-S3, found {[p.device for p in found]}. Unplug other boards and retry.")
     port = found[0].device
-    print(f"This replaces whatever firmware is on {port}. The SD card is not erased.")
+    print(f"This replaces whatever firmware is on {port}." + ("" if tdisplay else " The SD card is not erased."))
     if not ask("Flash it?"):
         sys.exit("Nothing was changed.")
-    folder = Path("release") if "--classic" in sys.argv else Path("release") / "dongle-lvgl"
+    folder = Path("release") / "tdisplay" if tdisplay else Path("release") if "--classic" in sys.argv else Path("release") / "dongle-lvgl"
     args = ["-m", "esptool", "--chip", "esp32s3", "--port", port, "--baud", "460800", "write_flash"]
     for address, name in PARTS:
         args += [address, ROOT / folder / name]
@@ -132,19 +132,21 @@ def main():
         run("-m", "pip", "install", "-r", ROOT / "requirements.txt")
     stop_bridge()
     board = sys.argv[sys.argv.index("--board") + 1] if "--board" in sys.argv else None
-    while board not in ("cyd", "dongle"):
-        board = input("Which board? cyd (2.8\" touch screen) or dongle (ESP32-S3, 0.96\" screen) ").strip().lower()
+    while board not in ("cyd", "dongle", "tdisplay"):
+        board = input("Which board? cyd (2.8\" touch screen), dongle (ESP32-S3, 0.96\" screen) or tdisplay (LilyGO T-Display S3) ").strip().lower()
     if board == "cyd":
         return cyd_setup("--no-flash" in sys.argv)
+    tdisplay = board == "tdisplay"
     if "--no-flash" not in sys.argv:
-        flash()
-    print("\nDrawing the animations...")
-    run(ROOT / "sprites" / "make_sprites.py")
-    run(ROOT / "sprites" / "make_savers.py")
-    print("\nCopying them to the SD card (a few minutes)...")
-    run(ROOT / "host" / "upload_sprites.py")
-    print("\nPacking this project onto the card, so it can seed another computer...")
-    run(ROOT / "host" / "pack_card.py")
+        flash(tdisplay)
+    if not tdisplay:  # the T-Display carries its mascot inside the firmware and draws its scenes live
+        print("\nDrawing the animations...")
+        run(ROOT / "sprites" / "make_sprites.py")
+        run(ROOT / "sprites" / "make_savers.py")
+        print("\nCopying them to the SD card (a few minutes)...")
+        run(ROOT / "host" / "upload_sprites.py")
+        print("\nPacking this project onto the card, so it can seed another computer...")
+        run(ROOT / "host" / "pack_card.py")
     classic = "--classic" in sys.argv
     if ask("\nConnect Claude Code, in all your projects?"):
         if classic:
@@ -155,7 +157,7 @@ def main():
     if not classic and ask("\nSet up Bluetooth now, so the dongle works without the cable (powered from a charger)?"):
         bluetooth()
     print("\nReady. Start Claude Code and send a prompt, then tap the dongle's button to reach the\n"
-          "garden page and hold it there to plant your seed.")
+          "garden page and hold it there to plant your seed." + (" On the T-Display the other button goes back a page; More has the settings." if tdisplay else ""))
 
 
 if __name__ == "__main__":

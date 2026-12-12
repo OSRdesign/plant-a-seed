@@ -1,4 +1,4 @@
-"""Copy sprites/out/*.anm to the dongle's SD card. Stop the bridge first."""
+"""Copy sprites/out/*.anm to the dongle's SD card (the T-Display's flash). --states: only the mascot, no saver files. Stop the bridge first."""
 import sys
 import time
 from pathlib import Path
@@ -31,6 +31,8 @@ def main():
     if not s:
         sys.exit("Dongle not found (is the bridge holding the port?)")
     for path in sorted((Path(__file__).parent.parent / "sprites" / "out").glob("*.anm")):
+        if "--states" in sys.argv and path.name.startswith("saver"):
+            continue  # the LVGL boards draw their scenes live
         data = path.read_bytes()
         for attempt in range(1, 4):
             time.sleep(2.5 if attempt > 1 else 0)  # let a broken transfer time out

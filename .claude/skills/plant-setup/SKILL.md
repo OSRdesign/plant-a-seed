@@ -28,6 +28,7 @@ Tested: Windows 11. macOS and Linux are untried: say so. Bluetooth is only known
 Ask which one: **CYD** (2.8" touch screen) or **dongle** (0.96" screen, one button, SD card). Ask them to plug in
 only that one. Run `check` and pick the port.
 - No serial device: try another cable (many only charge). A CYD may need the CH340 USB driver.
+- LilyGO T-Display S3 (`--board tdisplay`, 170x320, two buttons, no SD): same as `dongle-lvgl` (display only, BOOT while plugging in to flash), the mascot is inside the firmware, nothing else to upload (`plant.py --board tdisplay` does all of it). The other button goes back a page; the last page, More, has the settings (screensaver incl. zen garden, Bluetooth, brightness, eco mode, turn screen, power off).
 - Dongle: they must hold its button **while** plugging it in to flash. The `dongle-lvgl` firmware is a display only: it shows
   progress and stats, and draws attention (a card and a flashing bar) when Claude needs them. It never answers permissions.
 - CYD: both versions (one micro-USB port, or two USB ports) use the same firmware, which detects the screen
@@ -39,7 +40,7 @@ Run `identify --port P`. Expected: CYD = ESP32, 4 MB; dongle = ESP32-S3, 16 MB. 
 Recommend a backup of what is on the board now (a few minutes; longer for 16 MB): `backup --port P`.
 Skip only if they say so, or the board already runs this firmware (`hello --port P` answers).
 
-Ask before writing, saying it replaces the board's firmware: `flash --port P --board cyd|dongle|dongle-lvgl`. For the dongle ask which firmware: `dongle-lvgl` (new screens and
+Ask before writing, saying it replaces the board's firmware: `flash --port P --board cyd|dongle|dongle-lvgl|tdisplay`. For the dongle ask which firmware: `dongle-lvgl` (new screens and
 Bluetooth, tried on one board) or `dongle` (the first one, no Bluetooth).
 For the dongle, ask them to unplug and replug without the button, find the port again (`check`), then `hello`.
 
