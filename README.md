@@ -143,6 +143,15 @@ Claude Code with the status line. For Bluetooth, pair the board in the computer'
 `python host/setup.py ble-key` once with it on USB. To rebuild the binaries: `pio run -d firmware-cyd`, then copy
 `bootloader.bin`, `partitions.bin` and `firmware.bin` from `firmware-cyd/.pio/build/cyd/` to `release/cyd/`.
 
+### Dongle with the LVGL interface and Bluetooth (new)
+
+`firmware-lvgl/` is the dongle firmware rebuilt on LVGL, the same toolkit as the CYD: animated gauges, a day ribbon,
+usage bars, a permission card with a hold-to-allow ring, and a Bluetooth page (two taps: pair, hold 4 s: forget).
+It keeps the same SD card and the same tree. Flash it with
+`python host/setup.py flash --board dongle-lvgl --port COMx` (hold the button while plugging in if the port is missing),
+then `python host/setup.py ble-key` once, and pair it in the computer's Bluetooth settings. Build it yourself with
+`pio run -d firmware-lvgl`. Not in it yet: the notes jar, the brake, the zen garden and live scenes.
+
 ## The button
 
 | When | Press | Effect |
