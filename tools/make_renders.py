@@ -80,6 +80,26 @@ def sheet(names_and_captions, columns, path, title):
     img.convert("RGB").save(path)
 
 
+def social():
+    """1280x640 card for the repository's social preview: the companion at work and the tree it keeps."""
+    img = Image.new("RGBA", (1280, 640), PAPER)
+    d = ImageDraw.Draw(img)
+    rng = random.Random(5)
+    for _ in range(110):
+        x, y = rng.randrange(1280), rng.randrange(640)
+        d.ellipse([x, y, x + 2, y + 2], fill=(70, 72, 98))
+    centred(d, 640, 62, "Plant a seed", 72, INK)
+    centred(d, 640, 128, "A desk companion for Claude Code, and a tree that grows with your days", 26, CORAL)
+    for i, (name, caption) in enumerate((("run", "Shows what Claude is doing"), ("garden4", "Keeps a tree that grows"))):
+        one = dongle(screen(name), 3)
+        one = one.resize((one.width * 4 // 5, one.height * 4 // 5), Image.LANCZOS)
+        x = 40 + i * 620
+        img.alpha_composite(one, (x, 190))
+        centred(d, x + one.width // 2 + 14, 190 + one.height + 22, caption, 26, INK)
+    centred(d, 640, 612, "ESP32 USB dongle  /  CYD touch screen  /  Bluetooth  /  open source", 20, MUTED)
+    img.convert("RGB").save(DOCS / "social.png")
+
+
 def main():
     DOCS.mkdir(exist_ok=True)
     hero = Image.new("RGBA", (1280, 720), PAPER)
@@ -118,6 +138,7 @@ def main():
            ("ask", "needs you"), ("monitor", "your PC"), ("stats", "your plan")], 3, DOCS / "companion.png", "A companion while you work")
     sheet([("garden1", "the day you plant it"), ("garden2", "a few days in"),
            ("garden3", "summer"), ("garden4", "spring")], 2, DOCS / "garden.png", "...and the rest you find out by staying")
+    social()
     print("renders written to", DOCS)
 
 
