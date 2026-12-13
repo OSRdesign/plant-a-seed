@@ -768,12 +768,12 @@ static void buildPictures(lv_obj_t *garden, lv_obj_t *top) {
 // "More", in the look of the CYD's: a card per setting with its name, a line below it and a control on the right
 // (an arrow, a row of choices, a switch). One button moves the highlight, the other one acts.
 static lv_obj_t *moreControl(lv_obj_t *card, int w, int h, int ch) {
-  lv_obj_t *c = box(card, portrait ? 12 : W - 8 - 8 - w, portrait ? ch - h - 6 : (ch - h) / 2, w, h, C_BG, 0, LV_OPA_TRANSP);
+  lv_obj_t *c = box(card, portrait ? 12 : W - 8 - 8 - w, portrait ? ch - h - 6 : 4, w, h, C_BG, 0, LV_OPA_TRANSP);
   return c;
 }
 
 static void buildMore(lv_obj_t *v) {
-  int ch = portrait ? 76 : 44, gap = 4, cw = W - 8;
+  int ch = portrait ? 96 : 56, gap = 4, cw = W - 8;
   moreList = box(v, 0, 0, W, H, C_BG, 0);
   lv_obj_add_flag(moreList, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(moreList, LV_DIR_VER);
@@ -785,20 +785,21 @@ static void buildMore(lv_obj_t *v) {
     lv_obj_set_style_border_width(moreCard[i], 2, 0);
     lv_obj_set_style_border_opa(moreCard[i], LV_OPA_TRANSP, 0);
     text(moreCard[i], 12, portrait ? 4 : 2, &lv_font_montserrat_20, C_TEXT, names[i]);
-    moreSub[i] = text(moreCard[i], 12, portrait ? 30 : 24, &lv_font_montserrat_14, C_MUTED);
-    lv_obj_set_width(moreSub[i], portrait ? cw - 24 : cw - 24 - 130);
+    moreSub[i] = text(moreCard[i], 12, portrait ? 28 : 34, &lv_font_montserrat_14, C_MUTED);
+    lv_obj_set_size(moreSub[i], cw - 24, (portrait ? 2 : 1) * lv_font_montserrat_14.line_height);
     lv_label_set_long_mode(moreSub[i], LV_LABEL_LONG_DOT);
     moreRight[i] = nullptr;
     if (i == R_SAVER || i == R_BLUETOOTH || i == R_TURN) {  // an arrow: it opens something
-      moreRight[i] = text(moreCard[i], cw - 34, portrait ? 34 : 10, &lv_font_montserrat_20, C_CLAY, LV_SYMBOL_RIGHT);
+      moreRight[i] = text(moreCard[i], cw - 34, portrait ? ch - 28 : 7, &lv_font_montserrat_20, C_CLAY, LV_SYMBOL_RIGHT);
     } else if (i == R_BATTERY) {
-      moreRight[i] = text(moreCard[i], cw - 100, portrait ? 6 : 8, &lv_font_montserrat_24, C_TEXT);
+      moreRight[i] = text(moreCard[i], cw - 100, portrait ? ch - 34 : 4, &lv_font_montserrat_24, C_TEXT);
       lv_obj_set_width(moreRight[i], 88);
       lv_obj_set_style_text_align(moreRight[i], LV_TEXT_ALIGN_RIGHT, 0);
     } else if (i == R_BRIGHT) {
       const char *label[3] = {"Low", "Mid", "High"};
       int pitch = portrait ? 50 : 52, sw = pitch - 4;
-      lv_obj_t *row = moreControl(moreCard[i], 3 * pitch, 28, ch);
+      lv_obj_t *row = moreControl(moreCard[i], 2 * pitch + sw, 28, ch);
+      if (portrait) lv_obj_set_x(row, (cw - (2 * pitch + sw)) / 2 - 2);  // centred, inside the 2 px border
       for (int k = 0; k < 3; k++) {
         moreSeg[k] = box(row, k * pitch, 0, sw, 28, C_TRACK, 8);
         moreSegLabel[k] = text(moreSeg[k], 0, 4, &lv_font_montserrat_16, C_TEXT, label[k]);
@@ -1188,6 +1189,10 @@ static const int LEVELS[] = {40, 110, 255};  // backlight duty for low, medium, 
 
 static void applyBrightness() {
   int duty = LEVELS[brightness % 3];
+  // Some of these boards dim through a chip that counts the pulses it gets: a steady "high" then keeps the last dim
+  // step. Holding the pin low first resets it, so that High is full again. A plain backlight only blinks for 4 ms.
+  ledcWrite(0, 0);
+  delay(4);
   ledcWrite(0, duty);
 }
 
@@ -1197,7 +1202,7 @@ static String saverName() {
 
 static String batteryLine() {
   String v = String(bat.mv / 1000.0f, 2) + " V";
-  if (bat.usb) return bat.lastPct >= 0 ? String("USB - est., press when the light is off") : String("USB power");
+  if (bat.usb) return bat.lastPct >= 0 ? String(portrait ? "Light off? Press BOOT" : "Estimate. Red light off? Press BOOT") : String("USB power");
   if (bat.pct < 0) return v + "  -  no battery";
   return v + "  -  on battery";
 }
@@ -1212,7 +1217,7 @@ static void updateMore() {
   }
   put(moreSub[R_SAVER], saverName());
   put(moreSub[R_BLUETOOTH], bleSecure ? String("Connected") : pairingOpen() ? String("Pairing...") : "Paired: " + String(NimBLEDevice::getNumBonds()));
-  put(moreSub[R_BRIGHT], portrait ? "" : "For the night");
+  put(moreSub[R_BRIGHT], portrait ? "" : "Screen backlight");
   for (int k = 0; k < 3; k++) {
     lv_obj_set_style_bg_color(moreSeg[k], k == brightness ? C_CLAY : C_TRACK, 0);
     lv_obj_set_style_text_color(moreSegLabel[k], k == brightness ? lv_color_black() : C_TEXT, 0);
@@ -1629,6 +1634,10 @@ static void handleLine(const String &line, bool wireless) {
     tell(String("V\t") + PAGE_NAME[page]);
   } else if (p[0] == "PAGE" && n >= 2) {
     setPage(p[1].toInt());
+    if (page == PG_MORE && n >= 3) {  // PAGE 6 row: move the highlight, for pictures
+      moreSel = constrain((int)p[2].toInt(), 0, MORE_ROWS - 1);
+      updateMore();
+    }
   } else if (p[0] == "T" && n >= 5) {
     cDone = p[1].toInt();
     cTools = p[2].toInt();
