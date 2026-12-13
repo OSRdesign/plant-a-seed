@@ -16,7 +16,8 @@
 #include <lvgl.h>
 
 #include "../../firmware/src/letter.h"
-#include "anims.h"
+// The mascot: the T-Display's drawing at 96x96, run-length packed by assets/make_mascot.py.
+extern const uint8_t mascotData[] asm("_binary_assets_mascot_bin_start");
 #include "board.h"
 
 static Panel lcd;
@@ -841,23 +842,24 @@ static void updateRows() {
 }
 
 static void drawCritter() {
+  static const char *names[] = {"sleep", "idle", "think", "type", "read", "search", "run", "web", "agents", "ask", "done", "oops"};
+  static const uint8_t durations[] = {30, 22, 18, 11, 20, 15, 9, 15, 15, 13, 10, 14};  // in 10 ms, 8 frames each
   int idx = 1;
-  for (int i = 0; i < (int)(sizeof(ANIMS) / sizeof(ANIMS[0])); i++)
-    if (state == ANIMS[i].name) idx = i;
-  const Anim &a = ANIMS[idx];
-  int frame = millis() / (a.dur * 10) % a.frames;
+  for (int i = 0; i < 12; i++)
+    if (state == names[i]) idx = i;
+  int key = idx * 8 + millis() / (durations[idx] * 10) % 8;
   static int lastKey = -1;
-  if (lastKey == idx * 256 + frame) return;
-  lastKey = idx * 256 + frame;
-  const uint16_t *src = a.data + frame * 32 * 32;
-  const lv_color_t empty = C_CARD;
-  for (int y = 0; y < 96; y++)
-    for (int x = 0; x < 96; x++) {
-      uint16_t c = src[(y / 3) * 32 + x / 3];
-      lv_color_t out = empty;
-      if (c) out.full = __builtin_bswap16(c);  // LV_COLOR_16_SWAP
-      critterBuf[y * 96 + x] = out;
-    }
+  if (lastKey == key) return;
+  lastKey = key;
+  uint32_t from, to;
+  memcpy(&from, mascotData + 4 * key, 4);
+  memcpy(&to, mascotData + 4 * (key + 1), 4);
+  int at = 0;
+  for (uint32_t r = from; r < to; r += 3) {  // runs of: count, RGB565 big-endian
+    lv_color_t colour;
+    colour.full = mascotData[r + 1] | mascotData[r + 2] << 8;  // LV_COLOR_16_SWAP
+    for (int n = mascotData[r]; n && at < 96 * 96; n--) critterBuf[at++] = colour;
+  }
   lv_obj_invalidate(critter);
 }
 
