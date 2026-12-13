@@ -182,16 +182,48 @@ _tried = {}  # address -> when enrolling was last tried: a board that is not off
 _scanned = 0
 
 
-async def _enroll_scan():
+async def _paired_query():
+    try:
+        from winrt.windows.devices.bluetooth import BluetoothLEDevice  # newer bleak
+        from winrt.windows.devices.enumeration import DeviceInformation
+    except ImportError:
+        from bleak_winrt.windows.devices.bluetooth import BluetoothLEDevice
+        from bleak_winrt.windows.devices.enumeration import DeviceInformation
+    selector = BluetoothLEDevice.get_device_selector_from_pairing_state(True)
+    find = getattr(DeviceInformation, "find_all_async_aqs_filter", None)
+    found = await (find(selector) if find else DeviceInformation.find_all_async(selector, []))
+    return {d.id.split("-")[-1].upper(): d.name for d in found}
+
+
+def paired_boards():
+    """{address: name} of the boards paired in Windows' settings, or None where that cannot be asked."""
+    try:
+        devices = asyncio.run(_paired_query())
+    except Exception:
+        return None
+    return {a: n for a, n in devices.items() if n.startswith("Plant-a-seed")}
+
+
+def _log(address, what):
+    """The last enrolling attempts, to see why a board was not picked up (never the key)."""
+    try:
+        path = CONFIG.with_name("ble.log")
+        old = path.read_text().splitlines()[-40:] if path.exists() else []
+        path.write_text("\n".join(old + [f"{time.strftime('%H:%M:%S')} {name_of(address)}: {what}"]) + "\n")
+    except OSError:
+        pass
+
+
+async def _enroll_scan(paired):
     from bleak import BleakClient, BleakScanner
 
     known, got = load_boards(), []
     found = await BleakScanner.discover(timeout=6)
     for device in found:
         address = device.address.upper()
-        if not (device.name or "").startswith("Plant-a-seed") or address in known:
+        if not (device.name or "").startswith("Plant-a-seed") or address in known or (paired is not None and address not in paired):
             continue
-        if time.time() - _tried.get(address, 0) < 600:
+        if time.time() - _tried.get(address, 0) < 60:
             continue
         _tried[address] = time.time()
         lines = queue.Queue()
@@ -217,14 +249,15 @@ async def _enroll_scan():
                             got.append(address)
                             _tried.pop(address, None)
                             raise _Done
+            _log(address, "no key offered (pairing done more than 10 minutes ago?)")
         except _Done:
-            pass
-        except Exception:
-            pass
+            _log(address, "key received")
+        except Exception as error:
+            _log(address, f"{type(error).__name__}: {error}")
     return got
 
 
-def enroll(force=False):
+def enroll(force=False, paired=None):
     """Collect the key from a board that has just been paired with its six-digit code (no cable needed).
     Returns the names of the boards added. Quiet and rate-limited unless `force`."""
     global _scanned
@@ -236,7 +269,7 @@ def enroll(force=False):
     try:
         import bleak  # noqa: F401
 
-        return [name_of(a) for a in asyncio.run(_enroll_scan())]
+        return [name_of(a) for a in asyncio.run(_enroll_scan(paired if paired is not None else paired_boards()))]
     except Exception:
         return []
 
@@ -247,11 +280,16 @@ no_proof = False  # set when the last attempt reached a board that does not hold
 def open_ble(only=None):
     """Return a connected, verified BleLink to one of the boards (or to this one), or None."""
     global no_proof
-    if not only:
-        enroll()  # a board just paired with its code hands over its key
+    paired = None if only else paired_boards()
+    # A board just paired in Windows' settings hands over its key. Only paired boards are ever touched on our own:
+    # connecting to another one would make Windows ask for its code out of nowhere.
+    if paired and set(paired) - set(load_boards()):
+        enroll(paired=paired)
     boards = load_boards()
     if only:
         boards = {a: k for a, k in boards.items() if a == only}
+    elif paired is not None:
+        boards = {a: k for a, k in boards.items() if a in paired}
     if not boards:
         return None
     try:

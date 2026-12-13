@@ -18,7 +18,7 @@ static const uint32_t PAIRING_TIME = 120000;
 static NimBLECharacteristic *bleTx;
 static StreamBufferHandle_t bleIn;
 static volatile bool bleSecure = false, bleDropped = false, bleChanged = true;
-static volatile uint32_t pairingUntil = 0, passkey = 0;  // passkey is non-zero while it must be shown
+static volatile uint32_t pairingUntil = 0, passkey = 0, enrollUntil = 0;  // passkey is non-zero while it must be shown
 static volatile uint16_t bleConn = 0;
 static uint8_t bleKey[32];
 static bool bleHasKey = false;
@@ -48,6 +48,7 @@ class BleServer : public NimBLEServerCallbacks {
     passkey = 0;
     bleChanged = true;
     if (bleSecure) {
+      if (pairingOpen()) enrollUntil = millis() + 600000;  // a computer that just paired with the code may be given the key
       pairingUntil = 0;
     } else {
       NimBLEDevice::deleteBond(NimBLEAddress(d->peer_id_addr));
@@ -125,10 +126,26 @@ static bool bleSetKey(const String &hex) {
   return bleHasKey = true;
 }
 
+// The computer asks for the key over the encrypted link, right after pairing with the code shown here: no cable needed.
+static void bleEnroll() {
+  if (!bleSecure || !enrollUntil || (int32_t)(enrollUntil - millis()) <= 0) return;
+  if (!bleHasKey) {
+    char hex[65];
+    uint8_t raw[32];
+    esp_fill_random(raw, sizeof(raw));
+    for (int i = 0; i < 32; i++) sprintf(hex + 2 * i, "%02x", raw[i]);
+    if (!bleSetKey(hex)) return;
+  }
+  char hex[65];
+  for (int i = 0; i < 32; i++) sprintf(hex + 2 * i, "%02x", bleKey[i]);
+  bleSend(String("ENROLL\t") + hex);
+}
+
 static void bleForget() {
   NimBLEDevice::deleteAllBonds();
   prefs.remove("blekey");
   bleHasKey = false;
+  enrollUntil = 0;
   pairingUntil = 0;
   if (bleSecure) NimBLEDevice::getServer()->disconnect(bleConn);
   bleChanged = true;

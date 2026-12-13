@@ -86,14 +86,15 @@ needs power from a charger or power bank. With the board on USB:
   dongle has no pairing buttons: everything is done from here. If the bridge restarts and the dongle shows
   "Not connected" instead of "Pairing...", run `ble-pair` again.
 - **T-Display:** no cable needed: they tap **More > Bluetooth > Pair** on the board, add the board in the computer's Bluetooth
-  settings and type the code; the bridge then collects the key by itself (or `ble-enroll`). `ble-test` checks it.
-- **CYD:** `ble-key`, then they tap **More > Bluetooth > Pair a computer** on the board.
+  settings and type the code; on Windows the running bridge then collects the key by itself (elsewhere: `ble-enroll`, within 10 minutes). `ble-test` checks it.
+- **CYD:** the same, with **More > Bluetooth > Pair a computer** on the board. Unplug it from the computer first (on USB the
+  bridge does not look for Bluetooth boards).
 1. Then on the computer they add a Bluetooth device named **Plant-a-seed XXXX** (the exact name is at the top of the
    board's Bluetooth page) and type the six digits shown on the board. Not listed on Windows:
    Bluetooth settings, Devices, "Bluetooth devices discovery" = Advanced.
 2. `ble-test` must succeed.
 3. To start over: dongle `ble-reset` (it forgets its computers and key, and so does this computer; also remove it in the
-   computer's Bluetooth settings), then `ble-pair`. CYD: "Hold to forget" on the board erases its key: do `ble-key` again.
+   computer's Bluetooth settings), then `ble-pair`. CYD and T-Display: **Forget** on the board erases its key: pair again as above (`ble-key` with it on USB also works).
 
 Several boards can be set up on one computer: repeat these steps with each (each gets its own key, nothing is
 lost for the others). Whichever is powered is used. `check` lists them; `ble-forget --board NAME` removes one.

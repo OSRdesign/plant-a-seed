@@ -60,7 +60,7 @@ static const int PIXELS = 160 * 80;
 static bool sdOk = false;
 static uint8_t rotation = 3;  // 0..3, quarter turns
 
-#include "../../firmware-cyd/src/ble.h"
+#include "ble.h"
 #include "../../firmware/src/garden.h"
 #include "zen.h"
 #include "scenes.h"
@@ -702,7 +702,7 @@ static void updateBluetooth() {
   show(btState, !passkey);
   show(btCount, !passkey);
   put(btHelp, passkey ? String("") : pairing ? "Computer: Bluetooth settings, Add device, " + String(bleName)
-              : !bleHasKey ? String("USB: run setup.py ble-key")
+              : !bleHasKey ? String("Not paired yet:\nreplug to pair")
                            : String("On the PC run:\nsetup.py ble-pair"));
 }
 
@@ -903,7 +903,9 @@ static void handleLine(const String &line, bool wireless) {
   int n = split(line, p, 12);
   // Files, screenshots and the key are for the cable only.
   if (wireless && (p[0] == "KEY" || p[0] == "PUT" || p[0] == "SHOT" || p[0] == "PEEK" || p[0] == "LETTER" || p[0] == "SAVER" || p[0] == "ZEN" || p[0] == "PAIR" || p[0] == "FORGET" || p[0] == "ROT")) return;
-  if (p[0] == "AUTH" && n >= 2) {
+  if (p[0] == "ENROLL") {
+    if (wireless) bleEnroll();
+  } else if (p[0] == "AUTH" && n >= 2) {
     if (wireless && bleHasKey) bleSend("AUTH\t" + sign("A|" + p[1]));
   } else if (p[0] == "KEY" && n >= 2) {
     bool ok = bleSetKey(p[1]);
@@ -1126,6 +1128,7 @@ void setup() {
   loadGarden();
   saverChoice = prefs.getChar("saver", -1);
   bleBegin();
+  if (!bleHasKey && NimBLEDevice::getNumBonds() == 0) { pairingUntil = millis() + PAIRING_TIME; setPage(PG_BLUETOOTH); }  // a new board: pairing opens on its own, no cable
   stateSince = quietSince = millis();
 }
 

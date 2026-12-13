@@ -94,11 +94,12 @@ open **Garden** and hold to plant.
 
 ### Without the cable (optional)
 
-1. With the board still plugged in, [stop the bridge](#how-it-works), then run `python host/ble_setup.py`.
+1. Power the board from a charger: while it is on the computer's USB, the bridge uses the cable.
 2. On the board: **More > Bluetooth > Pair a computer**.
 3. On the computer: Bluetooth settings, add **Plant-a-seed XXXX** (its name is at the top of that page on the
    board), and type the six digits the board shows.
-4. Power the board from a charger. A cable to the computer takes over whenever it is plugged in.
+4. On Windows the bridge does the rest: it sees the new pairing and fetches the board's key by Bluetooth, within
+   10 minutes. On macOS or Linux run `python host/setup.py ble-enroll`. A cable takes over whenever it is plugged in.
 
 **Several boards:** do the same with each. The computer keeps one key per board and uses whichever is powered
 (the one used last, if several are).
@@ -140,8 +141,8 @@ Then send Claude Code a prompt, tap the button four times, and **hold it to plan
 
 Same command, then answer `cyd` (or `python plant.py --board cyd`). Plug the board in over USB (no button needed).
 It offers a full flash backup, writes `release/cyd/*.bin` (**replaces the board's firmware**), and connects
-Claude Code with the status line. For Bluetooth, pair the board in the computer's settings and run
-`python host/setup.py ble-key` once with it on USB. To rebuild the binaries: `pio run -d firmware-cyd`, then copy
+Claude Code with the status line. For Bluetooth, follow
+[Without the cable](#without-the-cable-optional). To rebuild the binaries: `pio run -d firmware-cyd`, then copy
 `bootloader.bin`, `partitions.bin` and `firmware.bin` from `firmware-cyd/.pio/build/cyd/` to `release/cyd/`.
 
 ## Dongle with LVGL and Bluetooth
@@ -212,7 +213,7 @@ scaled up, and its code is separate from the dongle's so it can grow with the be
   (restarts), **Power off** (press twice; the reset button turns it on) and **Back**.
 - **Several sessions and agents** are listed, like on the CYD, four at a time.
 - **Pairing needs no cable:** More > Bluetooth > Pair shows a code; add the board in the computer's Bluetooth settings and type it.
-  The key that locks the link is handed over by Bluetooth in the next minutes (`python host/setup.py ble-enroll` does it at once).
+  On Windows the bridge sees the new pairing and fetches the key that locks the link by Bluetooth, within 10 minutes (elsewhere: `python host/setup.py ble-enroll`).
 - **Battery:** a bolt and the percent at the top of the status page (yellow while charging, red under 20%), and a
   "Low battery, please charge" message at 10%. The percent is guessed from the voltage; while USB is plugged in the board
   cannot read the battery, so the figure then is an estimate (the red charger light on the board is the real indicator: when it goes off, press the **Battery** row to set 100%).

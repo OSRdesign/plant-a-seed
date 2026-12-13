@@ -282,7 +282,7 @@ def cmd_ble_enroll(_):
     stop_bridge()
     sys.path.insert(0, str(HOST))
     import blelink
-    print("On the board: More, Bluetooth, Pair. Then pair it in this computer's Bluetooth settings (or let this program connect).")
+    print("On the board: More, Bluetooth, Pair. Then add it in this computer's Bluetooth settings and type the code.")
     got = blelink.enroll(force=True)
     print("Key received from: " + ", ".join(got) + ". Start the bridge (setup.py bridge start)." if got else
           "No board offered its key. Open Pair on the board (it stays open for two minutes) and try again.")

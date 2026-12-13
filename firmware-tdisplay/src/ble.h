@@ -129,7 +129,6 @@ static bool bleSetKey(const String &hex) {
 // The computer asks for the key over the encrypted link, right after pairing with the code shown here: no cable needed.
 static void bleEnroll() {
   if (!bleSecure || !enrollUntil || (int32_t)(enrollUntil - millis()) <= 0) return;
-  enrollUntil = 0;
   if (!bleHasKey) {
     char hex[65];
     uint8_t raw[32];

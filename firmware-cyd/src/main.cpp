@@ -602,7 +602,7 @@ static void updateBle() {
   put(bleState, bleSecure ? "Connected to your computer" : passkey ? "Type this code on the computer"
                 : pairingOpen() ? "Ready to pair" : "Not connected");
   int bonds = NimBLEDevice::getNumBonds();
-  put(bleCount, "Paired computers: " + String(bonds) + (bleHasKey ? "" : "   (run ble_setup.py over USB)"));
+  put(bleCount, "Paired computers: " + String(bonds) + (bleHasKey ? "" : "   (pair to get it)"));
   char code[16] = "";
   if (passkey) snprintf(code, sizeof(code), "%03lu %03lu", (unsigned long)(passkey / 1000), (unsigned long)(passkey % 1000));
   put(blePasskey, code);
@@ -1312,7 +1312,9 @@ static void handleLine(const String &line, bool wireless) {
   // Files, screenshots and the key are for the cable only.
   if (wireless && (p[0] == "KEY" || p[0] == "PUT" || p[0] == "SHOT" || p[0] == "PEEK" || p[0] == "SCENE" || p[0] == "LETTER" || p[0] == "LAPSE" || p[0] == "PLAY" || p[0] == "ZEN" || p[0] == "ZSHOW" || p[0] == "ROT"))
     return;
-  if (p[0] == "AUTH" && n >= 2) {
+  if (p[0] == "ENROLL") {
+    if (wireless) bleEnroll();
+  } else if (p[0] == "AUTH" && n >= 2) {
     if (wireless && bleHasKey) bleSend("AUTH\t" + sign("A|" + p[1]));
   } else if (p[0] == "KEY" && n >= 2) {
     bool ok = bleSetKey(p[1]);
