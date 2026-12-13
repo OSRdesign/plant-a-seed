@@ -14,6 +14,7 @@
     demo                           show a few states on the screen
     ask-test                       put a harmless permission question on the screen and report the answer
     ble-key                        board on USB: give it a wireless key (once per board)
+    ble-enroll                     no cable: after pairing with the code shown on the board, collect its key
     ble-pair                       board on USB: the key, then open pairing (the board shows a six-digit code)
     ble-reset                      board on USB: it forgets its paired computers and the key (so does this computer)
     saver CHOICE                   dongle-lvgl on USB: what the screensaver keeps: all, 1..5, or zen
@@ -277,6 +278,16 @@ def cmd_ble_pair(_):
     subprocess.run([sys.executable, str(HOST / "ble_setup.py"), "--pair"], check=True)
 
 
+def cmd_ble_enroll(_):
+    stop_bridge()
+    sys.path.insert(0, str(HOST))
+    import blelink
+    print("On the board: More, Bluetooth, Pair. Then pair it in this computer's Bluetooth settings (or let this program connect).")
+    got = blelink.enroll(force=True)
+    print("Key received from: " + ", ".join(got) + ". Start the bridge (setup.py bridge start)." if got else
+          "No board offered its key. Open Pair on the board (it stays open for two minutes) and try again.")
+
+
 def cmd_ble_reset(_):
     stop_bridge()
     subprocess.run([sys.executable, str(HOST / "ble_setup.py"), "--forget"], check=True)
@@ -335,7 +346,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("check", "packages", "identify", "backup", "flash", "restore", "hello", "content", "connect",
-                 "bridge", "status", "demo", "ask-test", "ble-key", "ble-pair", "ble-reset", "saver", "ble-test", "ble-forget"):
+                 "bridge", "status", "demo", "ask-test", "ble-key", "ble-enroll", "ble-pair", "ble-reset", "saver", "ble-test", "ble-forget"):
         p = sub.add_parser(name)
         if name in ("identify", "backup", "flash", "restore", "hello"):
             p.add_argument("--port", required=True)

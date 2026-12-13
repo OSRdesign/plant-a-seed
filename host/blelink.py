@@ -12,6 +12,7 @@ import json
 import queue
 import secrets
 import threading
+import time
 from pathlib import Path
 
 CONFIG = Path(__file__).parent / "ble.json"
@@ -173,12 +174,81 @@ class BleLink:
             self._loop.call_soon_threadsafe(self._out.put_nowait, None)
 
 
+class _Done(Exception):
+    pass
+
+
+_tried = {}  # address -> when enrolling was last tried: a board that is not offering a key is left alone for a while
+_scanned = 0
+
+
+async def _enroll_scan():
+    from bleak import BleakClient, BleakScanner
+
+    known, got = load_boards(), []
+    found = await BleakScanner.discover(timeout=6)
+    for device in found:
+        address = device.address.upper()
+        if not (device.name or "").startswith("Plant-a-seed") or address in known:
+            continue
+        if time.time() - _tried.get(address, 0) < 600:
+            continue
+        _tried[address] = time.time()
+        lines = queue.Queue()
+        buffer = b""
+
+        def received(_, data):
+            nonlocal buffer
+            buffer += bytes(data)
+            while b"\n" in buffer:
+                line, buffer = buffer.split(b"\n", 1)
+                lines.put(line.decode("ascii", "replace").strip())
+
+        try:
+            async with BleakClient(device, timeout=15) as client:
+                await client.start_notify(TX, received)
+                await asyncio.wait_for(client.write_gatt_char(RX, b"ENROLL\n", response=True), 20)
+                for _ in range(80):  # up to 4 s
+                    await asyncio.sleep(0.05)
+                    while not lines.empty():
+                        parts = lines.get().split("\t")
+                        if parts[0] == "ENROLL" and len(parts) == 2 and len(parts[1]) == 64:
+                            remember(address, bytes.fromhex(parts[1]))
+                            got.append(address)
+                            _tried.pop(address, None)
+                            raise _Done
+        except _Done:
+            pass
+        except Exception:
+            pass
+    return got
+
+
+def enroll(force=False):
+    """Collect the key from a board that has just been paired with its six-digit code (no cable needed).
+    Returns the names of the boards added. Quiet and rate-limited unless `force`."""
+    global _scanned
+    if not force and time.time() - _scanned < 30:
+        return []
+    _scanned = time.time()
+    if force:
+        _tried.clear()
+    try:
+        import bleak  # noqa: F401
+
+        return [name_of(a) for a in asyncio.run(_enroll_scan())]
+    except Exception:
+        return []
+
+
 no_proof = False  # set when the last attempt reached a board that does not hold its key
 
 
 def open_ble(only=None):
     """Return a connected, verified BleLink to one of the boards (or to this one), or None."""
     global no_proof
+    if not only:
+        enroll()  # a board just paired with its code hands over its key
     boards = load_boards()
     if only:
         boards = {a: k for a, k in boards.items() if a == only}

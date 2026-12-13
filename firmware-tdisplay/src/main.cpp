@@ -110,7 +110,7 @@ static const int PIXELS = BIG ? 320 * 170 : 160 * 80;
 static bool sdOk = false;
 static uint8_t rotation = 3;  // 0..3, quarter turns
 
-#include "../../firmware-cyd/src/ble.h"
+#include "ble.h"
 #include "../../firmware/src/garden.h"
 #include "zen.h"
 #include "scenes.h"
@@ -168,7 +168,7 @@ static int batPercent(int mv) {
 // is lit and bounces back at rest. So the voltage is averaged over about 30 s, and the percent only goes down one point
 // at a time (and up only when the battery has clearly recovered). On USB the pin sits near 4.6 V whatever the battery
 // does, so nothing can be measured: the percent is the last one seen on the battery, and rises by an estimate of
-// the charging (a 400 mAh battery at about 150 mA, one point every 100 s).
+// the charging (a 400 mAh battery at about 300 mA, one point every 50 s; the charger finishes sooner than a slower guess said).
 static void batSample() {
   uint32_t now = millis();
   if (bat.simulated || (bat.sampled && now - bat.sampled < 3000)) return;
@@ -183,7 +183,7 @@ static void batSample() {
     if (!since) since = now;
     bat.filt = 0;
     bat.charging = bat.lastPct >= 0;
-    if (bat.lastPct >= 0 && bat.lastPct < 100 && now - since >= 100000) {
+    if (bat.lastPct >= 0 && bat.lastPct < 100 && now - since >= 50000) {
       since = now;
       bat.lastPct++;
       if (bat.lastPct % 5 == 0) prefs.putChar("batpct", bat.lastPct);
@@ -437,7 +437,7 @@ static struct { String state; long secs = 0; } rowInfo[MAX_ROWS];
 static int rowCount = 0;
 static uint32_t rowsAt = 0;
 static uint32_t lowAt = 0, lowShownAt = 0;
-enum MoreRow { R_SAVER, R_BLUETOOTH, R_BRIGHT, R_BATTERY, R_DIMBAT, R_TURN, R_OFF, R_BACK, MORE_ROWS };
+enum MoreRow { R_BACK, R_SAVER, R_BLUETOOTH, R_BRIGHT, R_BATTERY, R_DIMBAT, R_TURN, R_OFF, MORE_ROWS };
 static lv_obj_t *moreList, *moreCard[MORE_ROWS], *moreSub[MORE_ROWS], *moreRight[MORE_ROWS], *moreSeg[3], *moreSegLabel[3], *moreSwitch;
 static lv_obj_t *btBtn[3], *btBtnLabel[3], *saverHint;
 static int moreSel = 0, btSel = 0;
@@ -778,7 +778,7 @@ static void buildMore(lv_obj_t *v) {
   lv_obj_add_flag(moreList, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scroll_dir(moreList, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(moreList, LV_SCROLLBAR_MODE_OFF);
-  const char *names[MORE_ROWS] = {"Screensaver", "Bluetooth", "Brightness", "Battery", "Eco mode", "Turn screen", "Power off", "Back"};
+  const char *names[MORE_ROWS] = {"Back", "Screensaver", "Bluetooth", "Brightness", "Battery", "Eco mode", "Turn screen", "Power off"};
   for (int i = 0; i < MORE_ROWS; i++) {
     moreCard[i] = box(moreList, 4, 4 + i * (ch + gap), cw, ch, C_CARD, 8);
     lv_obj_set_style_border_color(moreCard[i], C_CLAY, 0);
@@ -1100,7 +1100,7 @@ static void updateBluetooth() {
   show(btState, !passkey);
   show(btCount, !passkey);
   put(btHelp, passkey ? String("") : pairing ? "Computer: Bluetooth settings, Add device, " + String(bleName)
-              : !bleHasKey ? String("USB: run setup.py ble-key")
+              : !bleHasKey ? String("Press Pair, then add it\non the computer")
                            : String("On the PC run:\nsetup.py ble-pair"));
 }
 
@@ -1197,7 +1197,7 @@ static String saverName() {
 
 static String batteryLine() {
   String v = String(bat.mv / 1000.0f, 2) + " V";
-  if (bat.usb) return bat.lastPct >= 0 ? String("USB - charging (est.)") : String("USB power");
+  if (bat.usb) return bat.lastPct >= 0 ? String("USB - est., press when the light is off") : String("USB power");
   if (bat.pct < 0) return v + "  -  no battery";
   return v + "  -  on battery";
 }
@@ -1242,7 +1242,7 @@ static int nextChoice(int c) {
 static void showChoice() {
   closeSaver();
   put(saverTagLabel, choiceName(saverChoice));
-  lv_label_set_text(saverHint, "BOOT: next     KEY: keep");
+  lv_label_set_text(saverHint, "KEY: next     BOOT: keep");
   show(saverHint, true);
   lv_obj_set_height(saverTag, 52);
   lv_obj_set_y(saverTag, H - 55);
@@ -1301,7 +1301,11 @@ static void moreActivate() {
       prefs.putUChar("bri", brightness);
       applyBrightness();
       break;
-    case R_BATTERY:
+    case R_BATTERY:  // on USB: the charger light is off, so the battery is full (nothing else tells us)
+      if (bat.usb && bat.lastPct >= 0) {
+        bat.lastPct = bat.pct = 100;
+        prefs.putChar("batpct", 100);
+      }
       break;
     case R_DIMBAT:
       batSaver = !batSaver;
@@ -1338,6 +1342,7 @@ static void btActivate() {
   } else if (btSel == 1) {
     bleForget();
   } else {
+    moreSel = 0;  // back on More with the highlight at the top
     setPage(PG_MORE);
     return;
   }
@@ -1347,7 +1352,7 @@ static void btActivate() {
 // ---------------------------------------------------------------- button
 
 // Two buttons. On the pages: BOOT = next page (hold 1.5 s on an empty garden = plant the first seed), the other one =
-// previous page. On "More": BOOT moves down the list, the other one changes the highlighted setting. A tap first
+// previous page. On "More": KEY moves down the list, BOOT changes the highlighted setting. A tap first
 // closes a card, the summary or the screensaver. Pairing can also be started from the PC.
 struct Btn {
   int pin;
@@ -1416,19 +1421,19 @@ static void handleButton() {
     return;
   }
   if ((e != 1 && e2 != 1) || dismissed()) return;
-  if (page == PG_SAVER && saverChoosing) {  // BOOT: the next choice, KEY: keep this one
-    if (e == 1) {
+  if (page == PG_SAVER && saverChoosing) {  // KEY: the next choice, BOOT: keep this one
+    if (e2 == 1) {
       saverChoice = nextChoice(saverChoice);
       showChoice();
     } else {
       closeChoice(true);
     }
-  } else if (page == PG_BLUETOOTH) {  // BOOT: the next button, KEY: press it
-    if (e == 1) btSel = (btSel + 1) % 3;
+  } else if (page == PG_BLUETOOTH) {  // KEY: the next button, BOOT: press it
+    if (e2 == 1) btSel = (btSel + 1) % 3;
     else btActivate();
     updateBtButtons();
-  } else if (page == PG_MORE) {  // BOOT: the next line, KEY: act on it
-    if (e == 1) {
+  } else if (page == PG_MORE) {  // KEY: the next line, BOOT: act on it
+    if (e2 == 1) {
       moreSel = (moreSel + 1) % MORE_ROWS;
       offArmedAt = 0;
     }
@@ -1513,7 +1518,9 @@ static void handleLine(const String &line, bool wireless) {
   int n = split(line, p, 12);
   // Files, screenshots and the key are for the cable only.
   if (wireless && (p[0] == "KEY" || p[0] == "PUT" || p[0] == "SHOT" || p[0] == "PEEK" || p[0] == "LETTER" || p[0] == "SAVER" || p[0] == "ZEN" || p[0] == "PAIR" || p[0] == "FORGET" || p[0] == "ROT")) return;
-  if (p[0] == "AUTH" && n >= 2) {
+  if (p[0] == "ENROLL") {
+    if (wireless) bleEnroll();
+  } else if (p[0] == "AUTH" && n >= 2) {
     if (wireless && bleHasKey) bleSend("AUTH\t" + sign("A|" + p[1]));
   } else if (p[0] == "KEY" && n >= 2) {
     bool ok = bleSetKey(p[1]);
@@ -1685,6 +1692,20 @@ static void handleLine(const String &line, bool wireless) {
     } else {
       bat.sampled = 0;
     }
+  } else if (p[0] == "GPIOSCAN") {  // for finding the charger LED: free pins read with a pull-up, a pull-down and floating
+    const int pins[] = {1, 2, 3, 10, 11, 12, 13, 21, 43, 44};
+    for (int pin : pins) {
+      pinMode(pin, INPUT_PULLUP);
+      delay(5);
+      int up = digitalRead(pin);
+      pinMode(pin, INPUT_PULLDOWN);
+      delay(5);
+      int down = digitalRead(pin);
+      pinMode(pin, INPUT);
+      delay(5);
+      Serial.printf("GPIO%d\tup=%d\tdown=%d\tfloat=%d\n", pin, up, down, digitalRead(pin));
+    }
+    Serial.println("GPIOSCAN\tok");
   } else if (p[0] == "BATRAW") {  // for tuning: the pin read at each attenuation
     const adc_attenuation_t at[] = {ADC_0db, ADC_2_5db, ADC_6db, ADC_11db};
     for (auto t : at) {

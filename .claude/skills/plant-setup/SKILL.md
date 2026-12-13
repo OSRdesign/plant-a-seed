@@ -85,6 +85,8 @@ needs power from a charger or power bank. With the board on USB:
 - **Dongle:** `ble-pair` does the key and opens pairing for two minutes (the dongle jumps to its Bluetooth page). The
   dongle has no pairing buttons: everything is done from here. If the bridge restarts and the dongle shows
   "Not connected" instead of "Pairing...", run `ble-pair` again.
+- **T-Display:** no cable needed: they tap **More > Bluetooth > Pair** on the board, add the board in the computer's Bluetooth
+  settings and type the code; the bridge then collects the key by itself (or `ble-enroll`). `ble-test` checks it.
 - **CYD:** `ble-key`, then they tap **More > Bluetooth > Pair a computer** on the board.
 1. Then on the computer they add a Bluetooth device named **Plant-a-seed XXXX** (the exact name is at the top of the
    board's Bluetooth page) and type the six digits shown on the board. Not listed on Windows:

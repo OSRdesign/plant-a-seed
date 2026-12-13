@@ -206,19 +206,21 @@ scaled up, and its code is separate from the dongle's so it can grow with the be
 - **Display only,** like the LVGL dongle: it shows what Claude is doing, the 5-hour and 7-day usage, free RAM and disk, CPU and
   GPU load, and a card when Claude needs you. You answer on the computer. Bluetooth works the same (`setup.py ble-pair`).
 - **Buttons.** BOOT: tap = next page, hold 1.5 s on an empty garden page = plant. The other button: tap = previous page.
-  The last page is **More**, laid out like the CYD's: BOOT moves the highlight, the other button acts on it. **Screensaver**
-  opens the preview (BOOT: next, other button: keep; all scenes, each scene, or the zen garden), **Bluetooth** opens a page
+  The last page is **More**, laid out like the CYD's: the other button moves the highlight, BOOT acts on it. **Screensaver**
+  opens the preview (other button: next, BOOT: keep; all scenes, each scene, or the zen garden), **Bluetooth** opens a page
   with Pair, Forget and Back, **Brightness** (low, mid, high), **Battery** (voltage and percent), **Eco mode**, **Turn screen**
   (restarts), **Power off** (press twice; the reset button turns it on) and **Back**.
 - **Several sessions and agents** are listed, like on the CYD, four at a time.
+- **Pairing needs no cable:** More > Bluetooth > Pair shows a code; add the board in the computer's Bluetooth settings and type it.
+  The key that locks the link is handed over by Bluetooth in the next minutes (`python host/setup.py ble-enroll` does it at once).
 - **Battery:** a bolt and the percent at the top of the status page (yellow while charging, red under 20%), and a
   "Low battery, please charge" message at 10%. The percent is guessed from the voltage; while USB is plugged in the board
-  cannot read the battery, so the figure then is an estimate (the red charger light on the board is the real indicator).
+  cannot read the battery, so the figure then is an estimate (the red charger light on the board is the real indicator: when it goes off, press the **Battery** row to set 100%).
 - **Eco mode:** on battery and idle for a minute, the screen goes off and the processor slows down; Bluetooth keeps
   listening, and a message from Claude, a button or the cable wakes it.
 - **A mascot drawn for this screen:** smooth, shaded, with a keyboard, a book, a magnifier and more (`firmware-tdisplay/assets/make_mascot.py`
   draws all 12 animations; they are inside the firmware, nothing to upload). No SD card: the tree lives in the chip's own flash.
-  Not on this board: the zen garden.
+  The zen garden is there too.
 - Flash by hand: `python host/setup.py flash --board tdisplay --port COMx` (hold BOOT while plugging in). Source: `firmware-tdisplay` (its own code, started from the dongle's; `pio run`).
 
 ## The button (first dongle firmware, `--classic`)
