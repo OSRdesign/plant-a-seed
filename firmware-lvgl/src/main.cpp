@@ -68,7 +68,7 @@ static uint8_t rotation = 3;  // 0..3, quarter turns
 
 // ---------------------------------------------------------------- state
 
-#define C_BG lv_color_hex(0x0E1116)
+#define C_BG lv_color_hex(0x000000)  // true black: on this small panel the blue-grey of the other boards looks washed out
 #define C_CARD lv_color_hex(0x1A2029)
 #define C_TRACK lv_color_hex(0x2B3442)
 #define C_TEXT lv_color_hex(0xF2F4F8)
@@ -692,9 +692,9 @@ static void updateBluetooth() {
   if (!bleChanged && !pairingUntil) return;
   bleChanged = false;
   bool pairing = pairingOpen();
-  put(btState, bleSecure ? "Connected" : passkey ? "Type this code" : pairing ? "Pairing..." : "Not connected");
+  put(btState, bleSecure ? "Connected" : passkey ? "Pairing code" : pairing ? "Pairing..." : "Not connected");
   lv_obj_set_style_text_color(btState, bleSecure ? C_GREEN : passkey ? C_YELLOW : C_TEXT, 0);
-  put(btCount, "Paired computers: " + String(NimBLEDevice::getNumBonds()) + (bleHasKey ? "" : "  (no key)"));
+  put(btCount, "Paired computers: " + String(NimBLEDevice::getNumBonds()));
   char code[8] = "";
   if (passkey) snprintf(code, sizeof(code), "%06lu", (unsigned long)passkey);
   put(btCode, code);

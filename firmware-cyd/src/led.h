@@ -137,10 +137,15 @@ static const char *ledDemoName() {
   return i < DEMO_COUNT ? DEMOS[i].name : nullptr;
 }
 
+#if HAS_LED
 static void ledWrite(Glow c) {  // active low
   const uint8_t v[] = {c.r, (uint8_t)(c.g * ledGreen / 100), c.b};
   for (int i = 0; i < 3; i++) ledcWrite(i, 255 - min(255, v[i] * ledPower * ledBoost / 10000));
 }
+
+#else
+static void ledWrite(Glow) {}
+#endif
 
 static void ledUpdate(const LedNow &real) {
   uint32_t now = millis();
@@ -164,11 +169,13 @@ static void ledUpdate(const LedNow &real) {
 }
 
 static void ledBegin() {
+#if HAS_LED
   for (int i = 0; i < 3; i++) {
     ledcSetup(i, 5000, 8);
     ledcWrite(i, 255);
     ledcAttachPin(LED_PINS[i], i);
   }
+#endif
   ledOn = prefs.getBool("led", true);
   if (ledOn) ledFire(EV_BOOT);
 }

@@ -1,6 +1,6 @@
 ---
 name: plant-setup
-description: Guided setup of Plant a seed on this computer and a board (CYD ESP32-2432S028 or the ESP32-S3 dongle) - packages, backup, flashing, Claude Code hooks, tests, Bluetooth. Use when the user asks to set up, install, flash, pair, repair or uninstall the companion.
+description: Guided setup of Plant a seed on this computer and a board (CYD ESP32-2432S028, Waveshare ESP32-S3-Touch-LCD-2.8, LilyGO T-Display S3 or the ESP32-S3 dongle) - packages, backup, flashing, Claude Code hooks, tests, Bluetooth. Use when the user asks to set up, install, flash, pair, repair or uninstall the companion.
 ---
 
 # Guide the user through the setup
@@ -28,6 +28,9 @@ Tested: Windows 11. macOS and Linux are untried: say so. Bluetooth is only known
 Ask which one: **CYD** (2.8" touch screen) or **dongle** (0.96" screen, one button, SD card). Ask them to plug in
 only that one. Run `check` and pick the port.
 - No serial device: try another cable (many only charge). A CYD may need the CH340 USB driver.
+- Waveshare ESP32-S3-Touch-LCD-2.8 (`--board touch28`, 2.8" touch, battery): treat it like the CYD (touch, can answer
+  permissions, same tests), but it is ESP32-S3 with 16 MB, needs no button to flash, has no light on the back, and
+  offers battery, eco mode, power off and automatic screen orientation under More. SD card optional, nothing to upload.
 - LilyGO T-Display S3 (`--board tdisplay`, 170x320, two buttons, no SD): same as `dongle-lvgl` (display only, BOOT while plugging in to flash), the mascot is inside the firmware, nothing else to upload (`plant.py --board tdisplay` does all of it). The other button goes back a page; the last page, More, has the settings (screensaver incl. zen garden, Bluetooth, brightness, eco mode, turn screen, power off).
 - Dongle: they must hold its button **while** plugging it in to flash. The `dongle-lvgl` firmware is a display only: it shows
   progress and stats, and draws attention (a card and a flashing bar) when Claude needs them. It never answers permissions.
@@ -40,12 +43,12 @@ Run `identify --port P`. Expected: CYD = ESP32, 4 MB; dongle = ESP32-S3, 16 MB. 
 Recommend a backup of what is on the board now (a few minutes; longer for 16 MB): `backup --port P`.
 Skip only if they say so, or the board already runs this firmware (`hello --port P` answers).
 
-Ask before writing, saying it replaces the board's firmware: `flash --port P --board cyd|dongle|dongle-lvgl|tdisplay`. For the dongle ask which firmware: `dongle-lvgl` (new screens and
+Ask before writing, saying it replaces the board's firmware: `flash --port P --board cyd|touch28|dongle|dongle-lvgl|tdisplay`. For the dongle ask which firmware: `dongle-lvgl` (new screens and
 Bluetooth, tried on one board) or `dongle` (the first one, no Bluetooth).
 For the dongle, ask them to unplug and replug without the button, find the port again (`check`), then `hello`.
 
 Then ask what they see. CYD: a dark screen with a small orange critter and the tabs Claude, PC, Stats, Garden,
-More, right way up and with sensible colours. (Upside down: the BOOT button on the back turns it, or **More > Upside down** once you can reach the screen.) If it is wrong,
+More, right way up and with sensible colours. (Upside down: the BOOT button on the back turns it, or **More > Flip Screen** once you can reach the screen.) If it is wrong,
 offer `restore --port P --file backup/...`. `hello` reports which screen chip was detected (`screen=ili9341` or
 `screen=st7789`): note it if colours or lines look wrong, other board revisions exist.
 
@@ -87,7 +90,7 @@ needs power from a charger or power bank. With the board on USB:
   "Not connected" instead of "Pairing...", run `ble-pair` again.
 - **T-Display:** no cable needed: they tap **More > Bluetooth > Pair** on the board, add the board in the computer's Bluetooth
   settings and type the code; on Windows the running bridge then collects the key by itself (elsewhere: `ble-enroll`, within 10 minutes). `ble-test` checks it.
-- **CYD:** the same, with **More > Bluetooth > Pair a computer** on the board. Unplug it from the computer first (on USB the
+- **CYD:** the same, with **More > Bluetooth > Start Pairing** on the board. Unplug it from the computer first (on USB the
   bridge does not look for Bluetooth boards).
 1. Then on the computer they add a Bluetooth device named **Plant-a-seed XXXX** (the exact name is at the top of the
    board's Bluetooth page) and type the six digits shown on the board. Not listed on Windows:

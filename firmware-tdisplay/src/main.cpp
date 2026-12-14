@@ -1091,9 +1091,9 @@ static void updateBluetooth() {
   if (!bleChanged && !pairingUntil) return;
   bleChanged = false;
   bool pairing = pairingOpen();
-  put(btState, bleSecure ? "Connected" : passkey ? "Type this code" : pairing ? "Pairing..." : "Not connected");
+  put(btState, bleSecure ? "Connected" : passkey ? "Pairing code" : pairing ? "Pairing..." : "Not connected");
   lv_obj_set_style_text_color(btState, bleSecure ? C_GREEN : passkey ? C_YELLOW : C_TEXT, 0);
-  put(btCount, "Paired computers: " + String(NimBLEDevice::getNumBonds()) + (bleHasKey ? "" : "  (no key)"));
+  put(btCount, "Paired computers: " + String(NimBLEDevice::getNumBonds()));
   char code[8] = "";
   if (passkey) snprintf(code, sizeof(code), "%06lu", (unsigned long)passkey);
   put(btCode, code);
@@ -1101,8 +1101,7 @@ static void updateBluetooth() {
   show(btState, !passkey);
   show(btCount, !passkey);
   put(btHelp, passkey ? String("") : pairing ? "Computer: Bluetooth settings, Add device, " + String(bleName)
-              : !bleHasKey ? String("Press Pair, then add it\non the computer")
-                           : String("On the PC run:\nsetup.py ble-pair"));
+              : String("Start pairing\nto connect."));
 }
 
 // ---------------------------------------------------------------- screensaver (live scenes)
@@ -1247,7 +1246,7 @@ static int nextChoice(int c) {
 static void showChoice() {
   closeSaver();
   put(saverTagLabel, choiceName(saverChoice));
-  lv_label_set_text(saverHint, "KEY: next     BOOT: keep");
+  lv_label_set_text(saverHint, "KEY: next   BOOT: select");
   show(saverHint, true);
   lv_obj_set_height(saverTag, 52);
   lv_obj_set_y(saverTag, H - 55);

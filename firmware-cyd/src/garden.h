@@ -70,7 +70,7 @@ static void saveGarden() {
            (unsigned long)garden.days, (unsigned long)garden.trees);
   prefs.putString("garden", line);
   if (!sdOk) return;
-  File f = SD.open("/garden.txt", FILE_WRITE);
+  File f = CARD.open("/garden.txt", FILE_WRITE);
   if (f) {
     f.print(line);
     f.close();
@@ -82,7 +82,7 @@ static void loadGarden() {
   Garden g;
   if (parseGarden(prefs.getString("garden", ""), g) && age(g) > age(garden)) garden = g;
   if (!sdOk) return;
-  File f = SD.open("/garden.txt");
+  File f = CARD.open("/garden.txt");
   if (f) {
     if (parseGarden(f.readString(), g) && age(g) > age(garden)) garden = g;
     f.close();

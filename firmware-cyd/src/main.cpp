@@ -1,4 +1,5 @@
-// Claude Code companion for the CYD (ESP32-2432S028): LVGL interface, touch, garden.
+// Claude Code companion for the CYD (ESP32-2432S028) and the Waveshare ESP32-S3-Touch-LCD-2.8 (board.h picks):
+// LVGL interface, touch, garden.
 //
 // Same serial protocol as firmware/src/main.cpp (the dongle), plus:
 //   U sPct sSecs wPct wText ageSecs model ctxPct cost added removed minutes    usage (-1 = unknown)
@@ -11,8 +12,6 @@
 //   SHOT / PEEK answer with run-length encoded rectangles ("R x y w h", then count:colour pairs for each row)
 #include <Arduino.h>
 #include <Preferences.h>
-#include <SD.h>
-#include <SPI.h>
 #include <lvgl.h>
 
 #include "../../firmware/src/letter.h"
@@ -22,10 +21,12 @@ extern const uint8_t mascotData[] asm("_binary_assets_mascot_bin_start");
 
 static Panel lcd;
 static Preferences prefs;
-static SPIClass sdSpi(VSPI);
 static bool sdOk = false;
 
 #include "ble.h"
+#if HAS_BATTERY
+#include "battery.h"
+#endif
 #include "led.h"
 #include "garden.h"
 #include "scenes.h"
@@ -75,6 +76,12 @@ static int more = MORE_MENU;
 static uint32_t heardAt = 0;  // when the computer last said something
 
 static void setPage(int next);
+static lv_obj_t *lowBox = NULL, *batLabel;  // the low-battery warning, the percent on the status page
+static bool ecoSleep = false;                // eco mode has the screen off
+#if HAS_BATTERY
+static void buildBattery(int y);
+#endif
+static bool quiet(const String &s) { return s == "idle" || s == "sleep"; }
 static void stopReplay();
 static void answer(const char *what);
 static void tell(const String &line);
@@ -199,7 +206,12 @@ static void buildStatus(lv_obj_t *v) {
   lv_canvas_set_buffer(critter, critterBuf, 96, 96, LV_IMG_CF_TRUE_COLOR);
   lv_obj_set_pos(critter, 12, 40);
   lv_canvas_fill_bg(critter, C_CARD, LV_OPA_COVER);
-  stTime = text(c, 0, 14, &lv_font_montserrat_12, C_MUTED);
+  stTime = text(c, 0, HAS_BATTERY ? 24 : 14, &lv_font_montserrat_12, C_MUTED);
+#if HAS_BATTERY
+  batLabel = text(c, 0, 7, &lv_font_montserrat_12, C_MUTED);
+  lv_obj_set_width(batLabel, 120);
+  lv_obj_set_style_text_align(batLabel, LV_TEXT_ALIGN_CENTER, 0);
+#endif
   lv_obj_set_width(stTime, 120);
   lv_obj_set_style_text_align(stTime, LV_TEXT_ALIGN_CENTER, 0);
 
@@ -484,12 +496,16 @@ static void onForget(lv_event_t *e) {
   }
 }
 
-static void entry(lv_obj_t *parent, int y, const char *name, const char *what, int target) {
+// The name of a menu row that has nothing written under it.
+static void rowTitle(lv_obj_t *c, const char *name) {
+  lv_obj_align(text(c, 0, 0, &lv_font_montserrat_16, C_TEXT, name), LV_ALIGN_LEFT_MID, 14, 0);
+}
+
+static void entry(lv_obj_t *parent, int y, const char *name, int target) {
   lv_obj_t *c = card(parent, 8, y, 304, 46);
   lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(c, onMore, LV_EVENT_CLICKED, (void *)(intptr_t)target);
-  text(c, 14, 6, &lv_font_montserrat_16, C_TEXT, name);
-  text(c, 14, 27, &lv_font_montserrat_12, C_MUTED, what);
+  rowTitle(c, name);
   lv_obj_align(text(c, 0, 0, &lv_font_montserrat_16, C_CLAY, LV_SYMBOL_RIGHT), LV_ALIGN_RIGHT_MID, -14, 0);
 }
 
@@ -513,7 +529,26 @@ static void applyRotation(uint8_t next) {
   if (rotation == 3) lv_obj_add_state(flipSwitch, LV_STATE_CHECKED);
   else lv_obj_clear_state(flipSwitch, LV_STATE_CHECKED);
 }
-static void onFlip(lv_event_t *) { applyRotation(lv_obj_has_state(flipSwitch, LV_STATE_CHECKED) ? 3 : 1); }
+#if HAS_TILT
+// The picture follows the board, by its motion sensor. Turning it by hand switches that off.
+static bool autoTurn = true;
+static lv_obj_t *turnSwitch = NULL;
+
+static void setAutoTurn(bool on) {
+  autoTurn = on;
+  prefs.putBool("autoturn", on);
+  if (!turnSwitch) return;
+  if (on) lv_obj_add_state(turnSwitch, LV_STATE_CHECKED);
+  else lv_obj_clear_state(turnSwitch, LV_STATE_CHECKED);
+}
+static void onAutoTurn(lv_event_t *) { setAutoTurn(lv_obj_has_state(turnSwitch, LV_STATE_CHECKED)); }
+#else
+static void setAutoTurn(bool) {}
+#endif
+static void onFlip(lv_event_t *) {
+  setAutoTurn(false);
+  applyRotation(lv_obj_has_state(flipSwitch, LV_STATE_CHECKED) ? 3 : 1);
+}
 
 static lv_obj_t *levelButton[3], *levelName[3];
 static void markLevel() {
@@ -536,12 +571,12 @@ static void buildMore(lv_obj_t *v) {
   lv_obj_set_style_width(moreMenu, 3, LV_PART_SCROLLBAR);
   lv_obj_set_style_bg_color(moreMenu, C_MUTED, LV_PART_SCROLLBAR);
   lv_obj_set_style_bg_opa(moreMenu, LV_OPA_50, LV_PART_SCROLLBAR);
-  entry(moreMenu, 5, "Screensaver", "All scenes, one of them, or zen", MORE_SCENES);
-  entry(moreMenu, 55, "Bluetooth", "Pair or forget a computer", MORE_BLE);
+  entry(moreMenu, 5, "Screensaver", MORE_SCENES);
+  entry(moreMenu, 55, "Bluetooth", MORE_BLE);
   lv_obj_t *light = card(moreMenu, 8, 105, 304, 46);
   lv_obj_add_flag(light, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(light, onLedDemo, LV_EVENT_CLICKED, NULL);
-  text(light, 14, 6, &lv_font_montserrat_16, C_TEXT, "Light on the back");
+  text(light, 14, 6, &lv_font_montserrat_16, C_TEXT, "RGB Led");
   ledHint = text(light, 14, 27, &lv_font_montserrat_12, C_MUTED, "Tap to see all its signals");
   ledSwitch = lv_switch_create(light);
   lv_obj_set_size(ledSwitch, 56, 30);
@@ -567,9 +602,33 @@ static void buildMore(lv_obj_t *v) {
   markLevel();
 
   lv_obj_t *flip = card(moreMenu, 8, 205, 304, 46);
-  text(flip, 14, 6, &lv_font_montserrat_16, C_TEXT, "Upside down");
-  text(flip, 14, 27, &lv_font_montserrat_12, C_MUTED, "Turn the picture around");
-  box(moreMenu, 0, 255, 1, 6, C_BG, 0);  // a little room under the last row
+  rowTitle(flip, "Flip Screen");
+  lv_obj_t *room = box(moreMenu, 0, 255, 1, 6, C_BG, 0);  // a little room under the last row
+  if (!HAS_LED) {
+    show(light, false);
+    lv_obj_set_y(shine, 105);
+    lv_obj_set_y(flip, 155);
+    lv_obj_set_y(room, 205);
+  }
+  int below = HAS_LED ? 255 : 205;  // where the next row goes
+#if HAS_TILT
+  lv_obj_t *turn = card(moreMenu, 8, lv_obj_get_y_aligned(flip), 304, 46);
+  rowTitle(turn, "Screen Orient. Auto");
+  turnSwitch = lv_switch_create(turn);
+  lv_obj_set_size(turnSwitch, 56, 30);
+  lv_obj_align(turnSwitch, LV_ALIGN_RIGHT_MID, -12, 0);
+  lv_obj_set_ext_click_area(turnSwitch, 10);
+  lv_obj_set_style_bg_color(turnSwitch, C_TRACK, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(turnSwitch, C_CLAY, LV_PART_INDICATOR | LV_STATE_CHECKED);
+  if (autoTurn) lv_obj_add_state(turnSwitch, LV_STATE_CHECKED);
+  lv_obj_add_event_cb(turnSwitch, onAutoTurn, LV_EVENT_VALUE_CHANGED, NULL);
+  lv_obj_set_y(flip, lv_obj_get_y_aligned(flip) + 50);  // the manual switch goes under it
+  lv_obj_set_y(room, below + 50);
+  below += 50;
+#endif
+#if HAS_BATTERY
+  buildBattery(below);
+#endif
   flipSwitch = lv_switch_create(flip);
   lv_obj_set_size(flipSwitch, 56, 30);
   lv_obj_align(flipSwitch, LV_ALIGN_RIGHT_MID, -12, 0);
@@ -591,7 +650,7 @@ static void buildMore(lv_obj_t *v) {
   lv_label_set_long_mode(bleHelp, LV_LABEL_LONG_WRAP);
   blePasskey = text(c, 12, 74, &lv_font_montserrat_24, C_YELLOW);
   lv_obj_t *pair = button(moreBle, 8, 154, 148, 44, C_CLAY, onPair, LV_EVENT_CLICKED);
-  lv_obj_center(text(pair, 0, 0, &lv_font_montserrat_14, C_BG, "Pair a computer"));
+  lv_obj_center(text(pair, 0, 0, &lv_font_montserrat_14, C_BG, "Start Pairing"));
   lv_obj_t *forget = button(moreBle, 164, 154, 148, 44, lv_color_hex(0x3A1F25), onForget, LV_EVENT_ALL);
   lv_obj_set_style_clip_corner(forget, true, 0);
   bleForgetFill = box(forget, 0, 0, 0, 44, lv_color_hex(0x6A2A36), 0);
@@ -600,17 +659,17 @@ static void buildMore(lv_obj_t *v) {
 }
 
 static void updateBle() {
-  put(bleState, bleSecure ? "Connected to your computer" : passkey ? "Type this code on the computer"
+  put(bleState, bleSecure ? "Connected" : passkey ? "Pairing code"
                 : pairingOpen() ? "Ready to pair" : "Not connected");
   int bonds = NimBLEDevice::getNumBonds();
-  put(bleCount, "Paired computers: " + String(bonds) + (bleHasKey ? "" : "   (pair to get it)"));
+  put(bleCount, "Paired computers: " + String(bonds));
   char code[16] = "";
   if (passkey) snprintf(code, sizeof(code), "%03lu %03lu", (unsigned long)(passkey / 1000), (unsigned long)(passkey % 1000));
   put(blePasskey, code);
   put(bleHelp, passkey ? String("")
                : pairingOpen() ? "On the computer: Bluetooth settings, Add device, " + String(bleName) + ". " +
                                      String((pairingUntil - millis()) / 1000) + " s left."
-                               : String("A computer can only pair while you allow it here."));
+                               : String("Start pairing to connect."));
 }
 
 // The jar: notes from Claude, newest first. The computer keeps them; the screen asks when it lacks one.
@@ -688,7 +747,7 @@ static struct {
 static lv_obj_t *recapBox = NULL;
 static bool recapDue() { return !recapBox && recap.number && recap.number != recap.seen; }
 // Something lies over the pages: no painting on top of it, and no touch for what is underneath.
-static bool covered() { return q.active || flashUntil || recapBox; }
+static bool covered() { return q.active || flashUntil || recapBox || lowBox; }
 
 static void closeRecap() {
   if (!recapBox) return;
@@ -728,6 +787,130 @@ static void openRecap() {
   centred(recapBox, 215, W, &lv_font_montserrat_12, C_MUTED, "Tap to close");
   directDirty = true;
 }
+
+#if HAS_BATTERY
+static lv_obj_t *batPct, *batSub, *ecoSwitch, *offName, *offHint;
+static bool batSaver = false;  // eco mode: on battery and idle, the screen goes off
+static uint32_t ECO_AFTER = 60000, offArmedAt = 0;  // ECO changes the first for tests
+static uint32_t lowAt = 0, lowShownAt = 0;
+
+static void powerOff() {
+  lcd.setBrightness(0);
+  lcd.sleep();
+  NimBLEDevice::deinit(true);
+  boardPowerDown();
+}
+
+static void onBattery(lv_event_t *) {
+  if (batPlugged() && bat.pct >= 0) batFull();
+}
+static void onEco(lv_event_t *) {
+  batSaver = lv_obj_has_state(ecoSwitch, LV_STATE_CHECKED);
+  prefs.putBool("batsave", batSaver);
+}
+static void onPowerOff(lv_event_t *) {
+  if (offArmedAt && millis() - offArmedAt < 4000) powerOff();
+  offArmedAt = millis() | 1;
+}
+
+static lv_obj_t *powerRow(int y, const char *name, const char *what, lv_event_cb_t cb, lv_obj_t **sub) {
+  lv_obj_t *c = card(moreMenu, 8, y, 304, 46);
+  if (cb) {
+    lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(c, cb, LV_EVENT_CLICKED, NULL);
+  }
+  text(c, 14, 6, &lv_font_montserrat_16, C_TEXT, name);
+  lv_obj_t *l = text(c, 14, 27, &lv_font_montserrat_12, cb == onPowerOff ? C_RED : C_MUTED, what);
+  if (sub) *sub = l;
+  return c;
+}
+
+static void buildBattery(int y) {
+  lv_obj_t *c = powerRow(y, "Battery", "", onBattery, &batSub);
+  batPct = text(c, 0, 0, &lv_font_montserrat_20, C_TEXT, "--");
+  lv_obj_align(batPct, LV_ALIGN_TOP_RIGHT, -12, 5);
+  lv_obj_t *eco = powerRow(y + 50, "Eco mode", "On battery: screen off when idle", NULL, NULL);
+  ecoSwitch = lv_switch_create(eco);
+  lv_obj_set_size(ecoSwitch, 56, 30);
+  lv_obj_align(ecoSwitch, LV_ALIGN_RIGHT_MID, -12, 0);
+  lv_obj_set_ext_click_area(ecoSwitch, 10);
+  lv_obj_set_style_bg_color(ecoSwitch, C_TRACK, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(ecoSwitch, C_CLAY, LV_PART_INDICATOR | LV_STATE_CHECKED);
+  if (batSaver) lv_obj_add_state(ecoSwitch, LV_STATE_CHECKED);
+  lv_obj_add_event_cb(ecoSwitch, onEco, LV_EVENT_VALUE_CHANGED, NULL);
+  lv_obj_t *off = powerRow(y + 100, "Power off", "", onPowerOff, &offHint);
+  offName = lv_obj_get_child(off, 0);
+  lv_obj_set_y(offName, 14);  // in the middle: the line under it only appears after a first tap
+  box(moreMenu, 0, y + 150, 1, 6, C_BG, 0);
+}
+
+static void updateBattery() {
+  lv_color_t colour = batPlugged() ? C_YELLOW : bat.pct < 20 ? C_RED : C_MUTED;
+  show(batLabel, bat.pct >= 0);
+  if (bat.pct >= 0) {
+    put(batLabel, String(LV_SYMBOL_CHARGE) + " " + String(bat.pct) + "%");
+    lv_obj_set_style_text_color(batLabel, colour, 0);
+  }
+  if (page != PG_SAVER || more != MORE_MENU) return;
+  put(batPct, bat.pct >= 0 ? String(bat.pct) + "%" : String("--"));
+  lv_obj_align(batPct, LV_ALIGN_TOP_RIGHT, -12, 5);
+  put(batSub, batLine());
+  bool armed = offArmedAt && millis() - offArmedAt < 4000;
+  lv_obj_set_y(offName, armed ? 6 : 14);
+  put(offHint, armed ? "Tap again to switch off" : "");
+}
+
+static void closeLow() {
+  if (!lowBox) return;
+  lv_obj_del_async(lowBox);
+  lowBox = NULL;
+  directDirty = true;
+}
+static void onLow(lv_event_t *) { closeLow(); }
+
+// At 10% or less, on the battery: say so now, then every two minutes until it is charged.
+static void checkLow(uint32_t now) {
+  bool low = bat.pct >= 0 && bat.pct <= 10 && !batPlugged();
+  if (lowBox && (!low || now - lowShownAt > 8000)) closeLow();
+  else if (!lowBox && low && !q.active && !passkey && (!lowAt || now - lowAt > 120000)) {
+    lowAt = lowShownAt = now;
+    lowBox = box(lv_scr_act(), 0, 0, W, H, C_BG, 0);
+    lv_obj_move_to_index(lowBox, lv_obj_get_index(ask));
+    lv_obj_add_flag(lowBox, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(lowBox, onLow, LV_EVENT_CLICKED, NULL);
+    box(lowBox, 0, 0, W, 6, C_RED, 0);
+    centred(lowBox, 46, W, &lv_font_montserrat_24, C_RED, LV_SYMBOL_CHARGE);
+    centred(lowBox, 90, W, &lv_font_montserrat_24, C_RED, "Low battery");
+    centred(lowBox, 136, W, &lv_font_montserrat_16, C_TEXT, "Please charge");
+    directDirty = true;
+  }
+}
+
+// Power key, low battery and eco mode, once per turn of the loop.
+static void handlePower() {
+  uint32_t now = millis();
+  batSample();
+  int key = boardPowerKey();
+  if (key == 2) powerOff();
+  if (key == 1) quietSince = now;  // a short press wakes the screen
+  static uint32_t last = 0;
+  if (now - last >= 200) {
+    last = now;
+    checkLow(now);
+    updateBattery();
+  }
+  // Eco mode: unplugged and idle for a minute, the screen goes off and the processor slows down. Bluetooth still
+  // listens, and anything from Claude, a touch, a button or a cable wakes it.
+  bool want = batSaver && !batPlugged() && bat.pct >= 0 && !q.active && !passkey && !lowBox && quiet(state) &&
+              now - quietSince > ECO_AFTER;
+  if (want != ecoSleep) {
+    ecoSleep = want;
+    setCpuFrequencyMhz(want ? 80 : 240);
+    directDirty = true;
+    lv_obj_invalidate(lv_scr_act());
+  }
+}
+#endif
 
 static void buildUi() {
   lv_obj_t *scr = lv_scr_act();
@@ -788,7 +971,6 @@ static void setPage(int next) {
 
 // ---------------------------------------------------------------- updates
 
-static bool quiet(const String &s) { return s == "idle" || s == "sleep"; }
 static bool busy() { return !quiet(state) && state != "done" && state != "oops"; }
 
 static lv_color_t stateColour(const String &s) {
@@ -1096,7 +1278,7 @@ static void drawKeep(LGFX_Sprite &s, int top, int scene) {
   uint16_t dark = s.color565(14, 17, 22), clay = s.color565(217, 119, 87);
   s.setFont(&fonts::Font2);
   s.setTextDatum(middle_center);
-  drawPill(s, top, KEEP_X, KEEP_Y, KEEP_W, kept ? "Kept" : "Keep this one", kept ? clay : dark, kept ? dark : TFT_WHITE);
+  drawPill(s, top, KEEP_X, KEEP_Y, KEEP_W, kept ? "Selected" : "Select", kept ? clay : dark, kept ? dark : TFT_WHITE);
   s.setTextDatum(top_left);
 }
 
@@ -1155,11 +1337,8 @@ static bool onPlantButton(int x, int y) {
 
 static void pollTouch() {
   static int hits = 0, misses = 0;
-  lgfx::touch_point_t raw;
-  bool pressed = lcd.getTouchRaw(&raw, 1) > 0;
-  if (pressed) {
-    int x = 20 + (long)(RAW_Y_AT_X20 - raw.y) * 279 / (RAW_Y_AT_X20 - RAW_Y_AT_X299);
-    int y = 20 + (long)(RAW_X_AT_Y20 - raw.x) * 199 / (RAW_X_AT_Y20 - RAW_X_AT_Y219);
+  int x, y;
+  if (boardTouch(lcd, x, y)) {
     x = constrain(x, 0, W - 1);
     y = constrain(y, 0, H - 1);
     if (rotation == 3) {
@@ -1182,7 +1361,8 @@ static void pollTouch() {
         show(views[PG_STATUS], true);
       }
       quietSince = millis();
-      if (recapDue() && !q.active && !flashUntil && !passkey) {  // this touch only opens the recap
+      if (ecoSleep) blockTouch = true;  // this touch only wakes the screen
+      if (!blockTouch && recapDue() && !q.active && !flashUntil && !passkey) {  // this touch only opens the recap
         openRecap();
         blockTouch = true;
       }
@@ -1261,8 +1441,8 @@ static void receiveFile(const String &name, long size) {
     return;
   }
   String path = (kit ? "/" : "/anim/") + name;
-  for (int i = path.indexOf('/', 1); i > 0; i = path.indexOf('/', i + 1)) SD.mkdir(path.substring(0, i));
-  File f = SD.open(path, FILE_WRITE);
+  for (int i = path.indexOf('/', 1); i > 0; i = path.indexOf('/', i + 1)) CARD.mkdir(path.substring(0, i));
+  File f = CARD.open(path, FILE_WRITE);
   if (!f) {
     Serial.println("ERR open");
     return;
@@ -1281,7 +1461,7 @@ static void receiveFile(const String &name, long size) {
     Serial.println("K");
   }
   f.close();
-  File check = SD.open(path);
+  File check = CARD.open(path);
   bool complete = check && (long)check.size() == size;
   if (check) check.close();
   Serial.println(complete ? "OK" : "ERR size");
@@ -1312,7 +1492,7 @@ static void handleLine(const String &line, bool wireless) {
   if (!heardAt && p[0] != "?" && p[0] != "AUTH") ledFire(wireless ? EV_BLE : EV_USB);
   if (p[0] != "?" && p[0] != "AUTH") heardAt = millis();
   // Files, screenshots and the key are for the cable only.
-  if (wireless && (p[0] == "KEY" || p[0] == "PUT" || p[0] == "SHOT" || p[0] == "PEEK" || p[0] == "SCENE" || p[0] == "LETTER" || p[0] == "LAPSE" || p[0] == "PLAY" || p[0] == "ZEN" || p[0] == "ZSHOW" || p[0] == "ROT"))
+  if (wireless && (p[0] == "KEY" || p[0] == "PUT" || p[0] == "SHOT" || p[0] == "PEEK" || p[0] == "SCENE" || p[0] == "LETTER" || p[0] == "LAPSE" || p[0] == "PLAY" || p[0] == "ZEN" || p[0] == "ZSHOW" || p[0] == "ROT" || p[0] == "TOUCH?" || p[0] == "BATSIM" || p[0] == "ECO" || p[0] == "TILT?"))
     return;
   if (p[0] == "ENROLL") {
     if (wireless) bleEnroll();
@@ -1325,8 +1505,8 @@ static void handleLine(const String &line, bool wireless) {
     lv_mem_monitor_t pool;
     lv_mem_monitor(&pool);
     char hello[160];
-    snprintf(hello, sizeof(hello), "HELLO companion 1 %d %d up=%lus reset=%d board=cyd screen=%s heap=%u ui=%u", sdOk, SCENE_COUNT,
-             (unsigned long)(millis() / 1000), (int)esp_reset_reason(), lcd.twoUsb ? "st7789" : "ili9341",
+    snprintf(hello, sizeof(hello), "HELLO companion 1 %d %d up=%lus reset=%d board=" BOARD_ID " screen=%s heap=%u ui=%u", sdOk, SCENE_COUNT,
+             (unsigned long)(millis() / 1000), (int)esp_reset_reason(), boardScreen(lcd),
              (unsigned)ESP.getFreeHeap(), (unsigned)pool.free_size);
     if (wireless) bleSend(hello);
     else Serial.println(hello);
@@ -1480,6 +1660,32 @@ static void handleLine(const String &line, bool wireless) {
   } else if (p[0] == "ROT" && n >= 2) {  // for tests
     applyRotation(p[1].toInt() == 3 ? 3 : 1);
     Serial.printf("ROT %d\n", rotation);
+  } else if (p[0] == "TOUCH?") {  // where the finger was last seen (for checking a new board)
+    Serial.printf("TOUCH %d %d down=%d\n", finger.x, finger.y, finger.down);
+#if HAS_BATTERY
+  } else if (p[0] == "BAT?") {
+    Serial.printf("BAT %d mV %d%% usb=%d charger=%d sim=%d\n", bat.mv, bat.pct, bat.usb, bat.charger, bat.simulated);
+  } else if (p[0] == "BATSIM" && n >= 3) {  // BATSIM mv plugged (0 mv ends it), saves nothing
+    bat.simulated = p[1].toInt() > 0;
+    if (bat.simulated) {
+      bat.mv = p[1].toInt();
+      bat.pct = batPercent(bat.mv);
+      bat.usb = p[2].toInt();
+      bat.charger = false;
+    } else {
+      bat.sampled = 0;
+      bat.pct = -1;
+    }
+  } else if (p[0] == "ECO" && n >= 3) {  // for tests: ECO on seconds (not saved)
+    batSaver = p[1].toInt();
+    ECO_AFTER = p[2].toInt() * 1000UL;
+#endif
+#if HAS_TILT
+  } else if (p[0] == "TILT?") {
+    int x = 0, y = 0, z = 0;
+    bool ok = boardTilt(x, y, z);
+    Serial.printf("TILT %d %d %d ok=%d rot=%d\n", x, y, z, ok, rotation);
+#endif
   } else if (p[0] == "LETTER") {
     Serial.print(LETTER);
   } else if (p[0] == "PAGE?") {
@@ -1556,8 +1762,7 @@ static void handleBle() {
 // ---------------------------------------------------------------- main
 
 static void mountSd() {
-  sdOk = SD.begin(SD_CS, sdSpi, 20000000);  // never formats a card that fails to mount
-  if (!sdOk) SD.end();
+  sdOk = boardMountCard();
 }
 
 // The BOOT button (back of the board) turns the picture upside down.
@@ -1568,11 +1773,39 @@ static void handleBoot() {
   if (down != last && millis() - changed > 50) {
     last = down;
     changed = millis();
-    if (!down) applyRotation(rotation == 1 ? 3 : 1);
+    if (!down && ecoSleep) quietSince = millis();
+    else if (!down) {
+      setAutoTurn(false);
+      applyRotation(rotation == 1 ? 3 : 1);
+    }
   }
 }
 
+#if HAS_TILT
+// Gravity runs along the sensor's Y axis: negative when the board is the right way up. A new way up has to hold for
+// a second, and lying flat changes nothing.
+static void handleTilt() {
+  static uint32_t last = 0;
+  static int held = 0;
+  uint32_t now = millis();
+  if (now - last < 200) return;
+  last = now;
+  int x, y, z;
+  if (!autoTurn || finger.down || !boardTilt(x, y, z) || abs(y) < 500) {
+    held = 0;
+    return;
+  }
+  uint8_t want = y < 0 ? 1 : 3;
+  if (want == rotation) held = 0;
+  else if (++held >= 5) {
+    held = 0;
+    applyRotation(want);
+  }
+}
+#endif
+
 void setup() {
+  boardBegin();
   Serial.setRxBufferSize(4096);
   Serial.begin(115200);
   Serial.setTimeout(2000);
@@ -1581,11 +1814,22 @@ void setup() {
   ledBegin();
   rotation = prefs.getUChar("rot", 1);
   lcd.start(rotation);
+#if HAS_LED
   ledGreen = lcd.twoUsb ? 55 : 100;
   ledBoost = lcd.twoUsb ? 190 : 100;
+#endif
+  touchBegin();
+#if HAS_TILT
+  tiltBegin();
+  autoTurn = prefs.getBool("autoturn", true);
+#endif
   level = min<int>(prefs.getUChar("level", 2), 2);
   jarSeen = prefs.getUInt("jar", 0);
   saverChoice = constrain((int)prefs.getChar("saver", -1), -1, SAVER_ITEMS - 1);
+#if HAS_BATTERY
+  batSaver = prefs.getBool("batsave", false);
+  batBegin();
+#endif
   lcd.setBrightness(SCREEN_LEVEL[level]);
   lcd.fillScreen(TFT_BLACK);
   band.setColorDepth(16);
@@ -1612,7 +1856,6 @@ void setup() {
   buildUi();
   markTab();
 
-  sdSpi.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
   mountSd();
   loadGarden();
   bleBegin();
@@ -1623,13 +1866,19 @@ void loop() {
   handleSerial();
   handleBle();
   handleBoot();
+#if HAS_TILT
+  handleTilt();
+#endif
+#if HAS_BATTERY
+  handlePower();
+#endif
   static uint32_t lastTouch = 0, lastFrame = 0, lastMount = 0, lastDirect = 0;
   uint32_t now = millis();
   if (now - lastTouch >= 10) {
     lastTouch = now;
     pollTouch();
   }
-  if (!sdOk && now - lastMount > 5000) {
+  if (CARD_RETRY && !sdOk && now - lastMount > CARD_RETRY) {
     lastMount = now;
     mountSd();
     if (sdOk) {
@@ -1709,7 +1958,7 @@ void loop() {
     bool awake = q.active || passkey || light.nagging || (touchedAt && now - touchedAt < 15000);
     bool dimmed = night && !awake;
     static int screen = -1;
-    int want = dimmed ? SCREEN_LEVEL[level] / 4 : SCREEN_LEVEL[level];
+    int want = ecoSleep ? 0 : dimmed ? SCREEN_LEVEL[level] / 4 : SCREEN_LEVEL[level];
     if (want != screen) lcd.setBrightness(screen = want);
     ledPower = dimmed ? max(3, LED_LEVEL[level] / 4) : LED_LEVEL[level];
     ledUpdate(light);
@@ -1720,7 +1969,7 @@ void loop() {
   }
   lv_timer_handler();
 
-  if (!covered() && ((page == PG_GARDEN && !reading) || (page == PG_SAVER && more == MORE_SCENES) || saverShowing) && now - lastDirect >= 60) {
+  if (!ecoSleep && !covered() && ((page == PG_GARDEN && !reading) || (page == PG_SAVER && more == MORE_SCENES) || saverShowing) && now - lastDirect >= 60) {
     lastDirect = now;
     bool redraw = directDirty;
     if (redraw) lv_refr_now(NULL);  // let LVGL clear first, then paint over it
@@ -1728,5 +1977,5 @@ void loop() {
     if (page == PG_GARDEN) paintNow();
     else paintSaver();
   }
-  delay(2);
+  delay(ecoSleep ? 40 : 2);
 }

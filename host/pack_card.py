@@ -11,7 +11,8 @@ TOP = ("README.md", "SEED.md", "LETTER.md", "LICENSE", "plant.py", "requirements
 FOLDERS = {"host": "*.py", "sprites": "*.py", "tools": "*.py", "release": "*.bin",
            "firmware": "*.[ip][ny]*", "firmware/src": "*.*", "docs": "*.[pg][ni][gf]", "docs/screens": "*.png",
            "firmware-cyd": "*.ini", "firmware-cyd/include": "*.h", "firmware-cyd/src": "*.*",
-           "release/cyd": "*.bin", ".claude/skills/plant-setup": "*.md"}
+           "release/cyd": "*.bin", "release/touch28": "*.bin",
+           ".claude/skills/plant-setup": "*.md"}
 
 
 def kit_files():

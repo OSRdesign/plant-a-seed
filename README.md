@@ -3,7 +3,8 @@
 A tiny USB dongle that keeps you company while you work with [Claude Code](https://claude.com/claude-code),
 and holds a tree that grows with the days you spend there. [Where it comes from](SEED.md).
 
-It also runs on the **[CYD touch screen](#on-a-cyd-esp32-2432s028)**, with or without a cable. The dongle has two firmwares:
+It also runs on the **[CYD touch screen](#on-a-cyd-esp32-2432s028)**, the **[Waveshare 2.8" touch board](#on-a-waveshare-esp32-s3-touch-lcd-28)**
+and the **[LilyGO T-Display S3](#on-a-lilygo-t-display-s3)**, with or without a cable. The dongle has two firmwares:
 the first one (`firmware/`) and a newer one built on LVGL, with Bluetooth ([see below](#dongle-with-lvgl-and-bluetooth)).
 
 <p align="center"><img src="docs/wish.gif" alt="The gardener plants a seed and stays through the seasons"></p>
@@ -54,13 +55,13 @@ Everything the dongle does, plus:
 - **Sessions and subagents** listed side by side when several things are running.
 - **Plan usage** (Claude Pro or Max): session and week, with reset times. Scroll for model, context, cost and lines.
 - **Five scenes drawn live,** and the same garden in a bigger sky. Under **More → Screensaver**, tap through them
-  and **Keep this one**, or leave them taking turns.
+  and **Select**, or leave them taking turns.
 - **A zen garden,** the last picture there. The mascot carries in one to nine rocks, slowly rakes shapes around
   them, salutes, and begins another. It only moves while on screen, and carries on where it stopped, even after
   unplugging.
 - **A light on the back** for questions, results and warnings, with a preview of every signal under More.
   It nags if Claude has waited two minutes for you.
-- **Brightness** setting, dimmed from 22:00 to 07:00. The BOOT button turns the picture upside down, and so does the **Upside down** switch at the bottom of More (for a board in a case).
+- **Brightness** setting, dimmed from 22:00 to 07:00. The BOOT button turns the picture upside down, and so does the **Flip Screen** switch at the bottom of More (for a board in a case).
 - **A brake.** While Claude works, hold **Hold to stop**: it is stopped at its next step, and the command it was
   about to run is refused. A command already running finishes first. It stops every session that is working.
 - **A forecast.** If at the present pace you would reach the 5-hour limit before it resets, Stats says when, and
@@ -81,7 +82,7 @@ Everything the dongle does, plus:
 With the board plugged in, from this folder (an SD card is optional: it keeps a second copy of the garden):
 
     pip install -r requirements.txt platformio
-    pio run -d firmware-cyd -t upload
+    pio run -d firmware-cyd -e cyd -t upload
     python host/install.py --global --statusline --no-button
 
 **This replaces the board's firmware.** To be able to go back, save it first:
@@ -95,7 +96,7 @@ open **Garden** and hold to plant.
 ### Without the cable (optional)
 
 1. Power the board from a charger: while it is on the computer's USB, the bridge uses the cable.
-2. On the board: **More > Bluetooth > Pair a computer**.
+2. On the board: **More > Bluetooth > Start Pairing**.
 3. On the computer: Bluetooth settings, add **Plant-a-seed XXXX** (its name is at the top of that page on the
    board), and type the six digits the board shows.
 4. On Windows the bridge does the rest: it sees the new pairing and fetches the board's key by Bluetooth, within
@@ -142,7 +143,7 @@ Then send Claude Code a prompt, tap the button four times, and **hold it to plan
 Same command, then answer `cyd` (or `python plant.py --board cyd`). Plug the board in over USB (no button needed).
 It offers a full flash backup, writes `release/cyd/*.bin` (**replaces the board's firmware**), and connects
 Claude Code with the status line. For Bluetooth, follow
-[Without the cable](#without-the-cable-optional). To rebuild the binaries: `pio run -d firmware-cyd`, then copy
+[Without the cable](#without-the-cable-optional). To rebuild the binaries: `pio run -d firmware-cyd -e cyd`, then copy
 `bootloader.bin`, `partitions.bin` and `firmware.bin` from `firmware-cyd/.pio/build/cyd/` to `release/cyd/`.
 
 ## Dongle with LVGL and Bluetooth
@@ -194,6 +195,30 @@ In the computer's Bluetooth settings add the device named `Plant-a-seed XXXX` (s
 type the code. Check with `python host/setup.py ble-test`, then power the dongle from a charger. If the dongle shows
 "Not connected" instead of "Pairing..." (the program that talks to it restarted), run `ble-pair` again. Claude can walk
 you through all of this: the plant-setup skill covers it. Build it yourself with `pio run -d firmware-lvgl`.
+
+## On a Waveshare ESP32-S3-Touch-LCD-2.8
+
+The [ESP32-S3-Touch-LCD-2.8](https://docs.waveshare.com/ESP32-S3-Touch-LCD-2.8) has a 2.8" 320x240 capacitive touch
+screen, a battery connector and a motion sensor. It runs the CYD's firmware (`firmware-cyd/`, build target `touch28`;
+its pins are in `src/board_touch28.h`), so everything [on the CYD](#on-a-cyd-esp32-2432s028) is there except the light
+on the back.
+
+    python plant.py --board touch28
+
+- **Battery:** the percent at the top of the status page (yellow while plugged in, red under 20%), its voltage under
+  **More > Battery**, and a "Low battery" warning at 10%. The voltage is measured; the percent is estimated from it.
+  The board does not say whether it is charging: once the green charging light is off, tap the **Battery** row to set
+  100%. A computer on USB is detected; a plain charger is only guessed, from the jump in voltage.
+- **Eco mode:** on battery and idle for a minute, the screen goes off; a touch or a message from Claude wakes it.
+- **Power off:** tap the row twice, or hold the power key for two seconds. Hold the key again to switch on.
+- **Screen Orient. Auto:** the motion sensor turns the picture over when you turn the board. **Flip Screen** turns it
+  by hand, and switches the automatic turning off.
+- **SD card** (optional, a second copy of the garden): looked for at start only.
+
+Tried on one V1 board (CST328 touch chip): screen and touch work. Running on the battery alone, power off and the
+automatic turning are new and little tried. The V2 chip (CST3530) is detected too but has not been tried. Flash by hand:
+`python host/setup.py flash --board touch28 --port COMx`. To rebuild: `pio run -d firmware-cyd -e touch28`, then copy
+`bootloader.bin`, `partitions.bin` and `firmware.bin` from `firmware-cyd/.pio/build/touch28/` to `release/touch28/`.
 
 ## On a LilyGO T-Display S3
 

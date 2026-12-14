@@ -1,9 +1,23 @@
 // Pins and settings of the CYD ESP32-2432S028. Two versions exist; the screen chip tells them apart:
 //   one micro-USB port   ILI9341
 //   two USB ports        ST7789
+//
+// The same firmware also runs on the Waveshare ESP32-S3-Touch-LCD-2.8 (same 320x240 layout): see board_touch28.h.
 #pragma once
+#ifdef BOARD_TOUCH28
+#include "board_touch28.h"
+#else
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
+#include <SD.h>
+#include <SPI.h>
+
+#define BOARD_ID "cyd"
+#define HAS_LED 1
+#define HAS_BATTERY 0
+#define HAS_TILT 0
+#define CARD SD
+#define CARD_RETRY 5000
 
 static const int W = 320, H = 240, TABS_H = 36, VIEW_H = H - TABS_H;
 static const int SD_SCK = 18, SD_MISO = 19, SD_MOSI = 23, SD_CS = 5;
@@ -122,3 +136,29 @@ class Panel : public lgfx::LGFX_Device {
     }
   }
 };
+
+static void boardBegin() {}
+static void touchBegin() {}  // the screen driver starts the touch chip
+static const char *boardScreen(Panel &p) { return p.twoUsb ? "st7789" : "ili9341"; }
+
+static bool boardMountCard() {
+  static SPIClass sdSpi(VSPI);
+  static bool started = false;
+  if (!started) {
+    sdSpi.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
+    started = true;
+  }
+  bool ok = SD.begin(SD_CS, sdSpi, 20000000);  // never formats a card that fails to mount
+  if (!ok) SD.end();
+  return ok;
+}
+
+// Where the finger is, on the landscape screen the right way up (rotation 1).
+static bool boardTouch(Panel &p, int &x, int &y) {
+  lgfx::touch_point_t raw;
+  if (!p.getTouchRaw(&raw, 1)) return false;
+  x = 20 + (long)(RAW_Y_AT_X20 - raw.y) * 279 / (RAW_Y_AT_X20 - RAW_Y_AT_X299);
+  y = 20 + (long)(RAW_X_AT_Y20 - raw.x) * 199 / (RAW_X_AT_Y20 - RAW_X_AT_Y219);
+  return true;
+}
+#endif
