@@ -96,7 +96,7 @@ def social():
         x = 40 + i * 620
         img.alpha_composite(one, (x, 190))
         centred(d, x + one.width // 2 + 14, 190 + one.height + 22, caption, 26, INK)
-    centred(d, 640, 612, "ESP32 USB dongle  /  CYD touch screen  /  Bluetooth  /  open source", 20, MUTED)
+    centred(d, 640, 612, "ESP32 USB dongle  /  touch screens  /  T-Display  /  Bluetooth", 20, MUTED)
     img.convert("RGB").save(DOCS / "social.png")
 
 

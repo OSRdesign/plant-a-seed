@@ -25,12 +25,14 @@ If packages are missing, ask, then run `packages`, then `check` again.
 Tested: Windows 11. macOS and Linux are untried: say so. Bluetooth is only known to work on Windows.
 
 ## 2. The board
-Ask which one: **CYD** (2.8" touch screen) or **dongle** (0.96" screen, one button, SD card). Ask them to plug in
+Ask which one: **CYD** (2.8" touch screen), **Waveshare** 2.8" touch board, **LilyGO T-Display S3** (two buttons) or
+**dongle** (0.96" screen, one button, SD card). Ask them to plug in
 only that one. Run `check` and pick the port.
 - No serial device: try another cable (many only charge). A CYD may need the CH340 USB driver.
 - Waveshare ESP32-S3-Touch-LCD-2.8 (`--board touch28`, 2.8" touch, battery): treat it like the CYD (touch, can answer
   permissions, same tests), but it is ESP32-S3 with 16 MB, needs no button to flash, has no light on the back, and
-  offers battery, eco mode, power off and automatic screen orientation under More. SD card optional, nothing to upload.
+  offers battery, eco mode, power off and screen orientation under More: it works wide or upright (**Screen Orient.
+  Auto**, or **Turn screen** by hand). SD card optional, nothing to upload.
 - LilyGO T-Display S3 (`--board tdisplay`, 170x320, two buttons, no SD): same as `dongle-lvgl` (display only, BOOT while plugging in to flash), the mascot is inside the firmware, nothing else to upload (`plant.py --board tdisplay` does all of it). The other button goes back a page; the last page, More, has the settings (screensaver incl. zen garden, Bluetooth, brightness, eco mode, turn screen, power off).
 - Dongle: they must hold its button **while** plugging it in to flash. The `dongle-lvgl` firmware is a display only: it shows
   progress and stats, and draws attention (a card and a flashing bar) when Claude needs them. It never answers permissions.
@@ -47,8 +49,8 @@ Ask before writing, saying it replaces the board's firmware: `flash --port P --b
 Bluetooth, tried on one board) or `dongle` (the first one, no Bluetooth).
 For the dongle, ask them to unplug and replug without the button, find the port again (`check`), then `hello`.
 
-Then ask what they see. CYD: a dark screen with a small orange critter and the tabs Claude, PC, Stats, Garden,
-More, right way up and with sensible colours. (Upside down: the BOOT button on the back turns it, or **More > Flip Screen** once you can reach the screen.) If it is wrong,
+Then ask what they see. CYD or Waveshare: a dark screen with a small orange critter and the tabs Claude, PC, Stats, Garden,
+More, right way up and with sensible colours. (Upside down: the BOOT button on the back turns it, or **More > Flip Screen** once you can reach the screen; on the Waveshare it is **Turn screen**.) If it is wrong,
 offer `restore --port P --file backup/...`. `hello` reports which screen chip was detected (`screen=ili9341` or
 `screen=st7789`): note it if colours or lines look wrong, other board revisions exist.
 

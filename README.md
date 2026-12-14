@@ -25,7 +25,7 @@ folder and type `/plant-setup`. The same steps by hand are described below.
 ![Companion screens](docs/companion.png)
 
 - **Companion.** An animated critter shows what Claude Code is doing: thinking, coding, searching, running, done.
-- **Approve with the button** (optional, CYD or the first dongle firmware). Permission requests appear on the screen. The LVGL dongle only shows them and draws your attention; you answer on the computer.
+- **Approve with the button** (optional, on a touch board or the first dongle firmware). Permission requests appear on the screen. The LVGL dongle only shows them and draws your attention; you answer on the computer.
 - **PC monitor.** Free memory, free disk space, CPU and GPU load, in four big tiles.
 - **Screensaver.** Five little scenes.
 
@@ -205,6 +205,10 @@ held upright.
 
     python plant.py --board touch28
 
+![Waveshare screens](docs/waveshare.png)
+
+*Screenshots from the board, with made-up data.*
+
 - **Battery:** the percent at the top of the status page (yellow while plugged in, red under 20%), its voltage under
   **More > Battery**, and a "Low battery" warning at 10%. The voltage is measured; the percent is estimated from it.
   The board does not say whether it is charging: once the green charging light is off, tap the **Battery** row to set
@@ -216,8 +220,8 @@ held upright.
   the automatic turning off.
 - **SD card** (optional, a second copy of the garden): looked for at start only.
 
-Tried on one V1 board (CST328 touch chip): screen and touch work. Running on the battery alone, power off and the
-automatic turning are new and little tried. The V2 chip (CST3530) is detected too but has not been tried. Flash by hand:
+Tried on one V1 board (CST328 touch chip): screen and touch work. Running on the battery alone, power off, the
+automatic turning and the upright layouts are new and little tried. The V2 chip (CST3530) is detected too but has not been tried. Flash by hand:
 `python host/setup.py flash --board touch28 --port COMx`. To rebuild: `pio run -d firmware-waveshare`, then copy
 `bootloader.bin`, `partitions.bin` and `firmware.bin` from `firmware-waveshare/.pio/build/touch28/` to `release/touch28/`.
 
@@ -286,7 +290,8 @@ It holds the serial port, so stop it before flashing:
 ## Change it, or plant it elsewhere
 
 - Animations and scenes are plain drawing code in `sprites/` (dongle) and `firmware-cyd/src/scenes.h` (CYD), `firmware-waveshare/src/scenes.h` (Waveshare) and `firmware-lvgl/src/scenes.h` (LVGL dongle, which also draws its garden with them).
-  After changing the critter, `python sprites/make_header.py` rebuilds it for the CYD.
+  The bigger critter of the touch boards is drawn by `firmware-tdisplay/assets/make_mascot.py`; `assets/make_mascot.py` in
+  `firmware-cyd` and `firmware-waveshare` packs it for each.
 - Firmware: `cd firmware` (first dongle firmware) or `cd firmware-lvgl` (LVGL and Bluetooth), then `pio run -t upload`
   ([PlatformIO](https://platformio.org)). The CYD's is `firmware-cyd`, the Waveshare's `firmware-waveshare`. Copy new `.bin` files to the matching `release/` folder.
 - Another board: the screen pins and offsets are at the top of `firmware/src/main.cpp` (and `firmware-lvgl/src/main.cpp`), the SD pins in

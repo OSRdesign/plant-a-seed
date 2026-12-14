@@ -262,7 +262,7 @@ static void drawGarden(LGFX_Sprite &s, int top, const Garden &g, uint32_t date, 
   bool night = hour < 7 || hour >= 20;
   bool dusk = !night && (hour < 9 || hour >= 18);
 
-  const int in = tall() ? 26 : 0, up = tall() ? 30 : 0;  // the sun and moon, on a narrow and tall screen
+  const int in = tall() ? 8 : 0, up = tall() ? 48 : 0;  // the sun and moon, on a narrow and tall screen
   s.fillScreen(night ? b.rgb(16, 26, 51) : dusk ? b.rgb(230, 150, 120) : winter ? b.rgb(140, 165, 200) : b.rgb(143, 203, 234));
   if (night) {
     for (int i = 0; i < 34; i++)

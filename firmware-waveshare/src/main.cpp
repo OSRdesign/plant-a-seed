@@ -535,6 +535,7 @@ static void setLayout(uint8_t way) {
   VIEW_H = H - TABS_H;
 }
 static void relayout();  // build the pages again for the new shape
+static bool tiltPaused = false;  // by the ROT test command
 static bool turnAsked = false;  // not from inside the row's own event: the row is about to be rebuilt
 static void onTurnScreen(lv_event_t *) { turnAsked = true; }
 static void applyRotation(uint8_t next) {
@@ -1645,7 +1646,7 @@ static void handleLine(const String &line, bool wireless) {
   } else if (p[0] == "MENU" && n >= 2) {  // scroll the More menu (for screenshots)
     lv_obj_scroll_to_y(moreMenu, p[1].toInt(), LV_ANIM_OFF);
   } else if (p[0] == "ROT" && n >= 2) {  // for tests
-    autoTurn = false;  // until restarted: the sensor would undo it
+    tiltPaused = true;  // until restarted: the sensor would undo it
     applyRotation(p[1].toInt() & 3);
     Serial.printf("ROT %d\n", rotation);
   } else if (p[0] == "TOUCH?") {  // where the finger was last seen (for checking a new board)
@@ -1799,7 +1800,7 @@ static void handleTilt() {
   if (now - last < 200) return;
   last = now;
   int x, y, z, want = -1;
-  if (autoTurn && !finger.down && !covered() && boardTilt(x, y, z)) {
+  if (autoTurn && !tiltPaused && !finger.down && !covered() && boardTilt(x, y, z)) {
     if (abs(y) > 500 && abs(y) > abs(x) + 200) want = y < 0 ? 1 : 3;
     else if (abs(x) > 500 && abs(x) > abs(y) + 200) want = x < 0 ? 0 : 2;
   }
