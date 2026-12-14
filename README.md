@@ -199,9 +199,9 @@ you through all of this: the plant-setup skill covers it. Build it yourself with
 ## On a Waveshare ESP32-S3-Touch-LCD-2.8
 
 The [ESP32-S3-Touch-LCD-2.8](https://docs.waveshare.com/ESP32-S3-Touch-LCD-2.8) has a 2.8" 320x240 capacitive touch
-screen, a battery connector and a motion sensor. It runs the CYD's firmware (`firmware-cyd/`, build target `touch28`;
-its pins are in `src/board_touch28.h`), so everything [on the CYD](#on-a-cyd-esp32-2432s028) is there except the light
-on the back.
+screen, a battery connector and a motion sensor. It has its own firmware (`firmware-waveshare/`, pins in
+`src/board.h`), with everything [on the CYD](#on-a-cyd-esp32-2432s028) except the light on the back, and it can also be
+held upright.
 
     python plant.py --board touch28
 
@@ -211,14 +211,15 @@ on the back.
   100%. A computer on USB is detected; a plain charger is only guessed, from the jump in voltage.
 - **Eco mode:** on battery and idle for a minute, the screen goes off; a touch or a message from Claude wakes it.
 - **Power off:** tap the row twice, or hold the power key for two seconds. Hold the key again to switch on.
-- **Screen Orient. Auto:** the motion sensor turns the picture over when you turn the board. **Flip Screen** turns it
-  by hand, and switches the automatic turning off.
+- **Four ways up:** wide or upright, with the pages laid out for each. **Screen Orient. Auto** lets the motion sensor
+  turn the picture as you turn the board; **Turn screen** (or the BOOT button) turns it a quarter by hand, and switches
+  the automatic turning off.
 - **SD card** (optional, a second copy of the garden): looked for at start only.
 
 Tried on one V1 board (CST328 touch chip): screen and touch work. Running on the battery alone, power off and the
 automatic turning are new and little tried. The V2 chip (CST3530) is detected too but has not been tried. Flash by hand:
-`python host/setup.py flash --board touch28 --port COMx`. To rebuild: `pio run -d firmware-cyd -e touch28`, then copy
-`bootloader.bin`, `partitions.bin` and `firmware.bin` from `firmware-cyd/.pio/build/touch28/` to `release/touch28/`.
+`python host/setup.py flash --board touch28 --port COMx`. To rebuild: `pio run -d firmware-waveshare`, then copy
+`bootloader.bin`, `partitions.bin` and `firmware.bin` from `firmware-waveshare/.pio/build/touch28/` to `release/touch28/`.
 
 ## On a LilyGO T-Display S3
 
@@ -284,10 +285,10 @@ It holds the serial port, so stop it before flashing:
 
 ## Change it, or plant it elsewhere
 
-- Animations and scenes are plain drawing code in `sprites/` (dongle) and `firmware-cyd/src/scenes.h` (CYD) and `firmware-lvgl/src/scenes.h` (LVGL dongle, which also draws its garden with them).
+- Animations and scenes are plain drawing code in `sprites/` (dongle) and `firmware-cyd/src/scenes.h` (CYD), `firmware-waveshare/src/scenes.h` (Waveshare) and `firmware-lvgl/src/scenes.h` (LVGL dongle, which also draws its garden with them).
   After changing the critter, `python sprites/make_header.py` rebuilds it for the CYD.
 - Firmware: `cd firmware` (first dongle firmware) or `cd firmware-lvgl` (LVGL and Bluetooth), then `pio run -t upload`
-  ([PlatformIO](https://platformio.org)). The CYD's is `firmware-cyd`. Copy new `.bin` files to the matching `release/` folder.
+  ([PlatformIO](https://platformio.org)). The CYD's is `firmware-cyd`, the Waveshare's `firmware-waveshare`. Copy new `.bin` files to the matching `release/` folder.
 - Another board: the screen pins and offsets are at the top of `firmware/src/main.cpp` (and `firmware-lvgl/src/main.cpp`), the SD pins in
   `mountSd()`, the button in `BUTTON`. Layouts assume 160x80. Ports to other hardware are welcome:
   every one is another place for a seed.

@@ -10,13 +10,11 @@
 #include <soc/usb_serial_jtag_struct.h>
 
 #define BOARD_ID "touch28"
-#define HAS_LED 0
-#define HAS_BATTERY 1
-#define HAS_TILT 1
 #define CARD SD_MMC
-#define CARD_RETRY 0  // no card-detect pin, and a failed try stalls for 0.3 s: look at start-up only
 
-static const int W = 320, H = 240, TABS_H = 36, VIEW_H = H - TABS_H;
+// Not constants: the board can be held four ways, and the screen is 240 wide on two of them.
+static int W = 320, H = 240, VIEW_H = 204;
+static const int TABS_H = 36;
 static const int BOOT_BUTTON = 0;
 static const int POWER_KEY = 6, POWER_HOLD = 7;  // key reads low when pressed; hold keeps the battery connected
 static const int TOUCH_SDA = 1, TOUCH_SCL = 3, TOUCH_RST = 2;

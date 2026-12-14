@@ -1,4 +1,4 @@
-// The battery, on boards that can measure it (HAS_BATTERY). Included by main.cpp after prefs and board.h.
+// The battery. Included by main.cpp after prefs and board.h.
 //
 // What the Waveshare board can tell us: the battery's voltage, always (its pin sits on the battery itself, also while
 // charging). What it cannot: whether the charger is charging, since that signal only drives the green light.
@@ -79,5 +79,6 @@ static String batLine() {
   if (bat.pct < 0) return "No battery";
   String v = String(bat.mv / 1000.0f, 2) + " V";
   if (!batPlugged()) return v + "  -  on battery";
+  if (tall() && bat.pct < 100) return v + "  -  tap to calibrate";  // the line is shorter there
   return v + (bat.pct >= 100 ? "  -  plugged in, full" : "  -  plugged in. Tap to calibrate");
 }

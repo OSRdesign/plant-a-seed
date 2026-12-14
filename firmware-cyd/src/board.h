@@ -1,12 +1,7 @@
 // Pins and settings of the CYD ESP32-2432S028. Two versions exist; the screen chip tells them apart:
 //   one micro-USB port   ILI9341
 //   two USB ports        ST7789
-//
-// The same firmware also runs on the Waveshare ESP32-S3-Touch-LCD-2.8 (same 320x240 layout): see board_touch28.h.
 #pragma once
-#ifdef BOARD_TOUCH28
-#include "board_touch28.h"
-#else
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
 #include <SD.h>
@@ -161,4 +156,3 @@ static bool boardTouch(Panel &p, int &x, int &y) {
   y = 20 + (long)(RAW_X_AT_Y20 - raw.x) * 199 / (RAW_X_AT_Y20 - RAW_X_AT_Y219);
   return true;
 }
-#endif
