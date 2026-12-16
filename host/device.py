@@ -15,11 +15,17 @@ def find_ports():
     return [p for wanted in (DONGLE, CYD) for p in ports if (p.vid, p.pid) == wanted]
 
 
-def greet(info):
+RETRY_AFTER = 600   # seconds before a port that did not answer is tried again
+_silent = {}        # port -> when it last stayed silent
+
+
+def greet(info, lines_low=True):
+    """Say hello on one port. With lines_low the DTR and RTS lines stay low, so opening the port does not
+    restart a board on the same USB id (another ESP32-S3 on the desk): a restart is what its owner would notice."""
     try:
         s = serial.Serial()
         s.port, s.baudrate, s.timeout, s.write_timeout = info.device, 115200, 0.2, 2
-        if (info.vid, info.pid) == CYD:
+        if lines_low or (info.vid, info.pid) == CYD:
             s.dtr = s.rts = False  # do not restart the board
         s.open()
         for _ in range(5):
@@ -36,10 +42,21 @@ def greet(info):
 
 
 def open_usb():
-    for info in find_ports():
+    ports = find_ports()
+    for name in [n for n in _silent if n not in {p.device for p in ports}]:
+        del _silent[name]  # unplugged: a board plugged in again gets a fresh start
+    for info in ports:
+        quiet = _silent.get(info.device)
+        if quiet and time.time() - quiet < RETRY_AFTER:
+            continue
         s = greet(info)
+        if not s and not quiet and (info.vid, info.pid) != CYD:
+            # Some dongles only answer with the lines as the operating system leaves them: once per plug-in.
+            s = greet(info, lines_low=False)
         if s:
+            _silent.pop(info.device, None)
             return s
+        _silent[info.device] = time.time()
     return None
 
 
