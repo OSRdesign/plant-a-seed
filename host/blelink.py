@@ -65,6 +65,7 @@ class BleLink:
     def __init__(self, boards):
         self.key = self.address = None
         self.silent = False  # reached a board that could not prove it holds the key
+        self.unproven = []  # the addresses of those boards
         self.lines = queue.Queue()
         self.alive = False
         self._buffer = b""
@@ -133,6 +134,7 @@ class BleLink:
                     break
             else:
                 self.silent = True
+                self.unproven.append(self.address)
                 return
             self._out = asyncio.Queue()
             self.alive = True
@@ -214,14 +216,26 @@ def _log(address, what):
         pass
 
 
-async def _enroll_scan(paired):
+def _require_pairing(client):
+    """Make Windows itself insist on the encrypted link of a pairing with a code for what follows. The board asks for
+    it anyway, but an imitation of a board would not."""
+    try:
+        from winrt.windows.devices.bluetooth.genericattributeprofile import GattProtectionLevel  # newer bleak
+    except ImportError:
+        from bleak_winrt.windows.devices.bluetooth.genericattributeprofile import GattProtectionLevel
+    for uuid in (RX, TX):
+        characteristic = client.services.get_characteristic(uuid).obj
+        characteristic.protection_level = GattProtectionLevel.ENCRYPTION_AND_AUTHENTICATION_REQUIRED
+
+
+async def _enroll_scan(paired, lost):
     from bleak import BleakClient, BleakScanner
 
     known, got = load_boards(), []
     found = await BleakScanner.discover(timeout=6)
     for device in found:
         address = device.address.upper()
-        if not (device.name or "").startswith("Plant-a-seed") or address in known or (paired is not None and address not in paired):
+        if not (device.name or "").startswith("Plant-a-seed") or (address in known and address not in lost) or (paired is not None and address not in paired):
             continue
         if time.time() - _tried.get(address, 0) < 60:
             continue
@@ -238,6 +252,8 @@ async def _enroll_scan(paired):
 
         try:
             async with BleakClient(device, timeout=15) as client:
+                if address in known:  # replacing a key: never over a link an imitation could offer
+                    _require_pairing(client)
                 await client.start_notify(TX, received)
                 await asyncio.wait_for(client.write_gatt_char(RX, b"ENROLL\n", response=True), 20)
                 for _ in range(80):  # up to 4 s
@@ -257,9 +273,10 @@ async def _enroll_scan(paired):
     return got
 
 
-def enroll(force=False, paired=None):
+def enroll(force=False, paired=None, lost=()):
     """Collect the key from a board that has just been paired with its six-digit code (no cable needed).
-    Returns the names of the boards added. Quiet and rate-limited unless `force`."""
+    Returns the names of the boards added. Quiet and rate-limited unless `force`.
+    `lost` are boards set up before that no longer prove they hold their key: paired ones may hand over a new one."""
     global _scanned
     if not force and time.time() - _scanned < 30:
         return []
@@ -269,7 +286,9 @@ def enroll(force=False, paired=None):
     try:
         import bleak  # noqa: F401
 
-        return [name_of(a) for a in asyncio.run(_enroll_scan(paired if paired is not None else paired_boards()))]
+        paired = paired if paired is not None else paired_boards()
+        lost = set(lost) & set(paired or ())  # without the list of paired boards, no key is ever replaced
+        return [name_of(a) for a in asyncio.run(_enroll_scan(paired, lost))]
     except Exception:
         return []
 
@@ -299,6 +318,8 @@ def open_ble(only=None):
     link = BleLink(boards)
     no_proof = link.silent
     if not link.alive:
+        if paired and link.unproven:  # forgot its key, then paired again: the new key is picked up next time
+            enroll(paired=paired, lost=link.unproven)
         return None
     if next(iter(load_boards()), None) != link.address:
         remember(link.address, link.key)
