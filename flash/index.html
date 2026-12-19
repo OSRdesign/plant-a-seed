@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plant a seed: flash your board</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
+<style>
+  body { background: #0e1111; color: #e8eaed; font: 16px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 40rem; padding: 1.5rem 1rem 3rem; }
+  h1 { color: #d97757; margin-bottom: .25rem; }
+  a { color: #7ab8ff; }
+  .warn { border-left: 4px solid #ffd640; background: #1a2029; padding: .75rem 1rem; }
+  ul { list-style: none; padding: 0; }
+  li { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; background: #1a2029; border-radius: .5rem; padding: .75rem 1rem; margin: .5rem 0; }
+  li span { display: block; color: #9aa3b0; font-size: .9rem; }
+  button { background: #d97757; color: #0e1111; border: 0; border-radius: 2rem; padding: .5rem 1.5rem; font: inherit; font-weight: 600; cursor: pointer; }
+</style>
+</head>
+<body>
+  <h1>Plant a seed</h1>
+  <p>Flash your board from the browser, with nothing to install. It needs Chrome or Edge on a computer and a USB data cable.</p>
+  <div class="warn">
+    <strong>This replaces what is on the board, and this page makes no backup.</strong>
+    To keep the old firmware, back it up first: <code>python host/setup.py backup --port PORT</code>.
+    When asked about <em>Erase device</em>, leave it unticked to keep a garden you have planted.
+  </div>
+  <p>Pick your own board: the page can tell the chip families apart, not two boards with the same chip.</p>
+  <ul>
+    <li>
+      <div><strong>CYD ESP32-2432S028</strong><span>2.8 inch touch screen, classic ESP32. Plug it in. No button needed.</span></div>
+      <esp-web-install-button manifest="manifests/cyd.json">
+        <button slot="activate">Flash</button>
+        <span slot="unsupported">Use Chrome or Edge on a computer</span>
+        <span slot="not-allowed">Open this page over https</span>
+      </esp-web-install-button>
+    </li>
+    <li>
+      <div><strong>Waveshare ESP32-S3-Touch-LCD-2.8</strong><span>2.8 inch touch screen, ESP32-S3. Plug it in. No button needed.</span></div>
+      <esp-web-install-button manifest="manifests/touch28.json">
+        <button slot="activate">Flash</button>
+        <span slot="unsupported">Use Chrome or Edge on a computer</span>
+        <span slot="not-allowed">Open this page over https</span>
+      </esp-web-install-button>
+    </li>
+    <li>
+      <div><strong>Guition JC3248W535</strong><span>3.5 inch touch screen, ESP32-S3. Plug it in. No button needed.</span></div>
+      <esp-web-install-button manifest="manifests/jc3248.json">
+        <button slot="activate">Flash</button>
+        <span slot="unsupported">Use Chrome or Edge on a computer</span>
+        <span slot="not-allowed">Open this page over https</span>
+      </esp-web-install-button>
+    </li>
+    <li>
+      <div><strong>Waveshare ESP32-C6-LCD-1.47</strong><span>1.47 inch screen, one button. Plug it in. No button needed.</span></div>
+      <esp-web-install-button manifest="manifests/c6lcd147.json">
+        <button slot="activate">Flash</button>
+        <span slot="unsupported">Use Chrome or Edge on a computer</span>
+        <span slot="not-allowed">Open this page over https</span>
+      </esp-web-install-button>
+    </li>
+    <li>
+      <div><strong>M5StickC Plus 1.1</strong><span>M5Stack's small battery stick. Plug it in. No button needed.</span></div>
+      <esp-web-install-button manifest="manifests/m5plus.json">
+        <button slot="activate">Flash</button>
+        <span slot="unsupported">Use Chrome or Edge on a computer</span>
+        <span slot="not-allowed">Open this page over https</span>
+      </esp-web-install-button>
+    </li>
+    <li>
+      <div><strong>LilyGO T-Display S3</strong><span>1.9 inch screen, two buttons. Hold BOOT while plugging it in.</span></div>
+      <esp-web-install-button manifest="manifests/tdisplay.json">
+        <button slot="activate">Flash</button>
+        <span slot="unsupported">Use Chrome or Edge on a computer</span>
+        <span slot="not-allowed">Open this page over https</span>
+      </esp-web-install-button>
+    </li>
+    <li>
+      <div><strong>ESP32-S3 USB dongle</strong><span>0.96 inch screen, one button. Hold its button while plugging it in.</span></div>
+      <esp-web-install-button manifest="manifests/dongle-lvgl.json">
+        <button slot="activate">Flash</button>
+        <span slot="unsupported">Use Chrome or Edge on a computer</span>
+        <span slot="not-allowed">Open this page over https</span>
+      </esp-web-install-button>
+    </li>
+  </ul>
+  <p>Before you click, close anything that uses the board's port. If Plant a seed already runs on this computer, stop it:
+  <code>curl -X POST -H "Content-Type: application/json" -d "{}" http://127.0.0.1:47653/quit</code></p>
+  <p><strong>Next:</strong> connect it to Claude Code. See the
+  <a href="https://github.com/OSRdesign/plant-a-seed#set-it-up-with-claude">setup steps</a>.</p>
+</body>
+</html>

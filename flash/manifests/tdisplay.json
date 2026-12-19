@@ -1,0 +1,29 @@
+{
+  "name": "Plant a seed - LilyGO T-Display S3",
+  "version": "1.5",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 0,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "../../release/tdisplay/bootloader.bin",
+          "offset": 0
+        },
+        {
+          "path": "../../release/tdisplay/partitions.bin",
+          "offset": 32768
+        },
+        {
+          "path": "../../release/tdisplay/boot_app0.bin",
+          "offset": 57344
+        },
+        {
+          "path": "../../release/tdisplay/firmware.bin",
+          "offset": 65536
+        }
+      ]
+    }
+  ]
+}

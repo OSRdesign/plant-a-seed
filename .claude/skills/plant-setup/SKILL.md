@@ -42,9 +42,20 @@ only that one. Run `check` and pick the port.
 - CYD: both versions (one micro-USB port, or two USB ports) use the same firmware, which detects the screen
   itself. On a two-port board either port works; if the computer sees nothing, try the other one or a USB-A cable.
 
-Run `identify --port P`. Expected: CYD = ESP32, 4 MB; dongle = ESP32-S3, 16 MB. Anything else: stop.
+**Is it already flashed?** Ask them, and check: `hello --port P`. If it answers `HELLO companion`, the board already runs
+Plant a seed (`board=` in the answer, when there, says which). Then **skip the backup and the flashing** and go to
+step 4; flash again only if they want to update it. (A dongle may still need `content`: see the end of step 3.)
+
+If it does not answer, run `identify --port P`. Expected: CYD = ESP32, 4 MB; dongle = ESP32-S3, 16 MB; the other boards
+as listed above. Anything else: stop.
 
 ## 3. Back up, then flash
+Two ways to flash; let them choose:
+- **Web flasher** (Chrome or Edge, nothing to install): https://osrdesign.github.io/plant-a-seed/flash/ . It makes no
+  backup, so offer `backup` first. Stop the bridge if it runs, have them pick their board and leave **Erase device**
+  unticked, wait for them to say it finished, then check with `hello`.
+- **From here**, with the commands below.
+
 Recommend a backup of what is on the board now (a few minutes; longer for 16 MB): `backup --port P`.
 Skip only if they say so, or the board already runs this firmware (`hello --port P` answers).
 

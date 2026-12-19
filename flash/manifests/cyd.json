@@ -1,0 +1,29 @@
+{
+  "name": "Plant a seed - CYD ESP32-2432S028",
+  "version": "1.5",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 0,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        {
+          "path": "../../release/cyd/bootloader.bin",
+          "offset": 4096
+        },
+        {
+          "path": "../../release/cyd/partitions.bin",
+          "offset": 32768
+        },
+        {
+          "path": "../../release/cyd/boot_app0.bin",
+          "offset": 57344
+        },
+        {
+          "path": "../../release/cyd/firmware.bin",
+          "offset": 65536
+        }
+      ]
+    }
+  ]
+}

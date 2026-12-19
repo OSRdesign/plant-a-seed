@@ -1,0 +1,29 @@
+{
+  "name": "Plant a seed - M5StickC Plus 1.1",
+  "version": "1.5",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 0,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        {
+          "path": "../../release/m5plus/bootloader.bin",
+          "offset": 4096
+        },
+        {
+          "path": "../../release/m5plus/partitions.bin",
+          "offset": 32768
+        },
+        {
+          "path": "../../release/m5plus/boot_app0.bin",
+          "offset": 57344
+        },
+        {
+          "path": "../../release/m5plus/firmware.bin",
+          "offset": 65536
+        }
+      ]
+    }
+  ]
+}

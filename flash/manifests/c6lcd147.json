@@ -1,0 +1,29 @@
+{
+  "name": "Plant a seed - Waveshare ESP32-C6-LCD-1.47",
+  "version": "1.5",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 0,
+  "builds": [
+    {
+      "chipFamily": "ESP32-C6",
+      "parts": [
+        {
+          "path": "../../release/c6lcd147/bootloader.bin",
+          "offset": 0
+        },
+        {
+          "path": "../../release/c6lcd147/partitions.bin",
+          "offset": 32768
+        },
+        {
+          "path": "../../release/c6lcd147/boot_app0.bin",
+          "offset": 57344
+        },
+        {
+          "path": "../../release/c6lcd147/firmware.bin",
+          "offset": 65536
+        }
+      ]
+    }
+  ]
+}

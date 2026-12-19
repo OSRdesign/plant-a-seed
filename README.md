@@ -21,6 +21,9 @@ the first one (`firmware/`) and a newer one built on LVGL, with Bluetooth ([see 
 
 ## Set it up with Claude
 
+**No tools at hand?** [Flash your board from the browser](https://osrdesign.github.io/plant-a-seed/flash/) (Chrome or Edge), then
+connect it to Claude Code as below.
+
 Plug in the board, open [Claude Code](https://claude.com/claude-code) in the folder where you want the project to
 live, and paste:
 
