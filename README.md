@@ -250,8 +250,8 @@ upright.
   pairing, and a restart in between ends that (forget it on both sides and pair again, or run
   `python host/setup.py ble-key` with the board on USB).
 
-Tried on one board (JC3248W535EN): screen, touch, speaker, Bluetooth and running on the battery. Power off and the
-SD card have not been tried. Flash by hand: `python host/setup.py flash --board jc3248 --port COMx`. To rebuild:
+Tried on one board (JC3248W535EN): screen, touch, speaker, Bluetooth, running on the battery, power off and the SD
+card. Flash by hand: `python host/setup.py flash --board jc3248 --port COMx`. To rebuild:
 `pio run -d firmware-jc3248`, then copy `bootloader.bin`, `partitions.bin` and `firmware.bin` from
 `firmware-jc3248/.pio/build/jc3248/` to `release/jc3248/`.
 
