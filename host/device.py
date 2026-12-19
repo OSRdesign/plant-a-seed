@@ -8,27 +8,29 @@ from blelink import open_ble
 
 DONGLE = (0x303A, 0x1001)  # ESP32-S3 built-in USB serial
 CYD = (0x1A86, 0x7523)     # CH340 serial chip (also on many other boards: the greeting decides)
+M5 = ((0x0403, 0x6001), (0x1A86, 0x55D4))  # M5StickC Plus: FTDI, or CH9102 on later ones
+SERIAL_CHIPS = (CYD,) + M5  # serial chips that restart their board when DTR and RTS move
 
 
 def find_ports():
     ports = list(list_ports.comports())
-    return [p for wanted in (DONGLE, CYD) for p in ports if (p.vid, p.pid) == wanted]
+    return [p for wanted in (DONGLE,) + SERIAL_CHIPS for p in ports if (p.vid, p.pid) == wanted]
 
 
 RETRY_AFTER = 600   # seconds before a port that did not answer is tried again
 _silent = {}        # port -> when it last stayed silent
 
 
-def greet(info, lines_low=True):
+def greet(info, lines_low=True, tries=5):
     """Say hello on one port. With lines_low the DTR and RTS lines stay low, so opening the port does not
     restart a board on the same USB id (another ESP32-S3 on the desk): a restart is what its owner would notice."""
     try:
         s = serial.Serial()
         s.port, s.baudrate, s.timeout, s.write_timeout = info.device, 115200, 0.2, 2
-        if lines_low or (info.vid, info.pid) == CYD:
+        if lines_low or (info.vid, info.pid) in SERIAL_CHIPS:
             s.dtr = s.rts = False  # do not restart the board
         s.open()
-        for _ in range(5):
+        for _ in range(tries):
             s.reset_input_buffer()
             s.write(b"?\n")
             end = time.time() + 0.6
@@ -49,8 +51,8 @@ def open_usb():
         quiet = _silent.get(info.device)
         if quiet and time.time() - quiet < RETRY_AFTER:
             continue
-        s = greet(info)
-        if not s and not quiet and (info.vid, info.pid) != CYD:
+        s = greet(info, tries=5 if quiet else 12)  # a board just plugged in may still be starting
+        if not s and not quiet and (info.vid, info.pid) not in SERIAL_CHIPS:
             # Some dongles only answer with the lines as the operating system leaves them: once per plug-in.
             s = greet(info, lines_low=False)
         if s:

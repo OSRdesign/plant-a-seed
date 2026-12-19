@@ -1,6 +1,6 @@
 ---
 name: plant-setup
-description: Guided setup of Plant a seed on this computer and a board (CYD ESP32-2432S028, Waveshare ESP32-S3-Touch-LCD-2.8, Guition JC3248W535, Waveshare ESP32-C6-LCD-1.47, LilyGO T-Display S3 or the ESP32-S3 dongle) - packages, backup, flashing, Claude Code hooks, tests, Bluetooth. Use when the user asks to set up, install, flash, pair, repair or uninstall the companion.
+description: Guided setup of Plant a seed on this computer and a board (CYD ESP32-2432S028, Waveshare ESP32-S3-Touch-LCD-2.8, Guition JC3248W535, Waveshare ESP32-C6-LCD-1.47, M5StickC Plus 1.1, LilyGO T-Display S3 or the ESP32-S3 dongle) - packages, backup, flashing, Claude Code hooks, tests, Bluetooth. Use when the user asks to set up, install, flash, pair, repair or uninstall the companion.
 ---
 
 # Guide the user through the setup
@@ -31,6 +31,7 @@ only that one. Run `check` and pick the port.
 - No serial device: try another cable (many only charge). A CYD may need the CH340 USB driver.
 - Guition JC3248W535 (`--board jc3248`, 3.5" touch, speaker, battery): treat it like the CYD; it turns with **More > Turn screen**. Pair Bluetooth on the power it will stay on.
 - Waveshare ESP32-C6-LCD-1.47 (`--board c6lcd147`, 1.47", one button, coloured light, 4 MB): display only; no button needed to flash. `identify` shows ESP32-C6, 4 MB. Tap = next page or item, hold = act; pair under **More > Bluetooth**.
+- M5StickC Plus 1.1 (`--board m5plus`, 1.14", two buttons, buzzer, red light, battery, 4 MB): display only; no button needed to flash. `identify` shows ESP32, 4 MB. Front button = next page or act, side button = back or move; pair under **More > Bluetooth**; the power button turns it on.
 - Waveshare ESP32-S3-Touch-LCD-2.8 (`--board touch28`, 2.8" touch, battery): treat it like the CYD (touch, can answer
   permissions, same tests), but it is ESP32-S3 with 16 MB, needs no button to flash, has no light on the back, and
   offers battery, eco mode, power off and screen orientation under More: it works wide or upright (**Screen Orient.
@@ -47,7 +48,7 @@ Run `identify --port P`. Expected: CYD = ESP32, 4 MB; dongle = ESP32-S3, 16 MB. 
 Recommend a backup of what is on the board now (a few minutes; longer for 16 MB): `backup --port P`.
 Skip only if they say so, or the board already runs this firmware (`hello --port P` answers).
 
-Ask before writing, saying it replaces the board's firmware: `flash --port P --board cyd|touch28|jc3248|c6lcd147|dongle|dongle-lvgl|tdisplay`. For the dongle ask which firmware: `dongle-lvgl` (new screens and
+Ask before writing, saying it replaces the board's firmware: `flash --port P --board cyd|touch28|jc3248|c6lcd147|m5plus|dongle|dongle-lvgl|tdisplay`. For the dongle ask which firmware: `dongle-lvgl` (new screens and
 Bluetooth, tried on one board) or `dongle` (the first one, no Bluetooth).
 For the dongle, ask them to unplug and replug without the button, find the port again (`check`), then `hello`.
 

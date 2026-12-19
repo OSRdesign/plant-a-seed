@@ -2,14 +2,15 @@
 
     python plant.py              do everything, asking before each change
     python plant.py --no-flash   the board already runs this firmware
-    python plant.py --board cyd  skip the question: cyd, touch28, jc3248, c6lcd147, dongle or tdisplay (LilyGO T-Display S3)
+    python plant.py --board cyd  skip the question: cyd, touch28, jc3248, c6lcd147, m5plus, dongle or tdisplay (LilyGO T-Display S3)
     python plant.py --classic    dongle: flash the first firmware (no LVGL, no Bluetooth, button answers permissions)
 
 Dongle (ESP32-S3, LVGL firmware with Bluetooth, display only: you answer on the computer): install the Python packages, flash the firmware, draw the
 animations, copy them and this whole project to the SD card, connect Claude Code.
 CYD (ESP32-2432S028), touch28 (Waveshare ESP32-S3-Touch-LCD-2.8) and jc3248 (Guition JC3248W535): install the packages, back up and flash the
 firmware, connect Claude Code with its status line. Bluetooth: pair on the board, or `python host/setup.py ble-key`.
-c6lcd147 (Waveshare ESP32-C6-LCD-1.47, display only): the same steps, without the question about the buttons.
+c6lcd147 (Waveshare ESP32-C6-LCD-1.47) and m5plus (M5StickC Plus 1.1), display only: the same steps, without the question about
+the buttons.
 Keep this folder where it is afterwards: Claude Code will point to it.
 """
 import subprocess
@@ -154,6 +155,26 @@ def c6_setup(no_flash):
           "For Bluetooth: on the board, More > Bluetooth, hold on Pair, then add it in the computer's settings.")
 
 
+def m5_setup(no_flash):
+    """The M5StickC Plus 1.1: two buttons, display only, nothing to upload."""
+    setup = ROOT / "host" / "setup.py"
+    if not no_flash:
+        print("\nPlug the M5StickC Plus in with its USB cable (no button needed).")
+        input("Then press Enter...")
+        port = pick_cyd_port()  # a serial chip, like the CYD's
+        stop_bridge()
+        if ask(f"Back up the whole flash of {port} first (a few minutes, recommended)?"):
+            run(setup, "backup", "--port", port)
+        print(f"This replaces whatever firmware is on {port}.")
+        if not ask("Flash it?"):
+            sys.exit("Nothing was changed.")
+        run(setup, "flash", "--board", "m5plus", "--port", port)
+    if ask("\nConnect Claude Code, in all your projects?"):
+        run(setup, "connect", "--statusline")
+    print("\nReady. Start Claude Code and send a prompt.\n"
+          "For Bluetooth: on the stick, More > Bluetooth > Pair, then add it in the computer's settings.")
+
+
 def main():
     if sys.version_info < (3, 8):
         sys.exit("Python 3.8 or newer is needed.")
@@ -161,13 +182,15 @@ def main():
         run("-m", "pip", "install", "-r", ROOT / "requirements.txt")
     stop_bridge()
     board = sys.argv[sys.argv.index("--board") + 1] if "--board" in sys.argv else None
-    while board not in ("cyd", "touch28", "jc3248", "c6lcd147", "dongle", "tdisplay"):
+    while board not in ("cyd", "touch28", "jc3248", "c6lcd147", "m5plus", "dongle", "tdisplay"):
         board = input("Which board? cyd (ESP32-2432S028, 2.8\" touch), touch28 (Waveshare ESP32-S3-Touch-LCD-2.8), "
-                      "jc3248 (Guition JC3248W535, 3.5\" touch), c6lcd147 (Waveshare ESP32-C6-LCD-1.47), dongle (ESP32-S3, 0.96\" screen) or tdisplay (LilyGO T-Display S3) ").strip().lower()
+                      "jc3248 (Guition JC3248W535, 3.5\" touch), c6lcd147 (Waveshare ESP32-C6-LCD-1.47), m5plus (M5StickC Plus 1.1), dongle (ESP32-S3, 0.96\" screen) or tdisplay (LilyGO T-Display S3) ").strip().lower()
     if board in ("cyd", "touch28", "jc3248"):
         return touch_setup(board, "--no-flash" in sys.argv)
     if board == "c6lcd147":
         return c6_setup("--no-flash" in sys.argv)
+    if board == "m5plus":
+        return m5_setup("--no-flash" in sys.argv)
     tdisplay = board == "tdisplay"
     if "--no-flash" not in sys.argv:
         flash(tdisplay)
