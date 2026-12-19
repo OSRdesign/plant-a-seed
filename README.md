@@ -1,5 +1,13 @@
 ![Plant a seed](docs/hero.png)
 
+[![Latest release](https://img.shields.io/github/v/release/OSRdesign/plant-a-seed?color=d97757)](https://github.com/OSRdesign/plant-a-seed/releases/latest)
+[![Stars](https://img.shields.io/github/stars/OSRdesign/plant-a-seed?color=d97757)](https://github.com/OSRdesign/plant-a-seed/stargazers)
+[![For Claude Code](https://img.shields.io/badge/for-Claude%20Code-d97757)](https://claude.com/claude-code)
+[![Boards](https://img.shields.io/badge/boards-7-3fa650)](#set-it-up-with-claude)
+[![ESP32](https://img.shields.io/badge/ESP32-%7C%20S3%20%7C%20C6-555555)](https://www.espressif.com/en/products/socs)
+[![PlatformIO](https://img.shields.io/badge/built%20with-PlatformIO-f5822a)](https://platformio.org)
+[![License](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-blue)](LICENSE)
+
 A tiny USB dongle that keeps you company while you work with [Claude Code](https://claude.com/claude-code),
 and holds a tree that grows with the days you spend there. [Where it comes from](SEED.md).
 
