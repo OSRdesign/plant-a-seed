@@ -2,12 +2,12 @@
 
     python plant.py              do everything, asking before each change
     python plant.py --no-flash   the board already runs this firmware
-    python plant.py --board cyd  skip the question: cyd, touch28, dongle or tdisplay (LilyGO T-Display S3)
+    python plant.py --board cyd  skip the question: cyd, touch28, jc3248, dongle or tdisplay (LilyGO T-Display S3)
     python plant.py --classic    dongle: flash the first firmware (no LVGL, no Bluetooth, button answers permissions)
 
 Dongle (ESP32-S3, LVGL firmware with Bluetooth, display only: you answer on the computer): install the Python packages, flash the firmware, draw the
 animations, copy them and this whole project to the SD card, connect Claude Code.
-CYD (ESP32-2432S028) and touch28 (Waveshare ESP32-S3-Touch-LCD-2.8): install the packages, back up and flash the
+CYD (ESP32-2432S028), touch28 (Waveshare ESP32-S3-Touch-LCD-2.8) and jc3248 (Guition JC3248W535): install the packages, back up and flash the
 firmware, connect Claude Code with its status line. Bluetooth: pair on the board, or `python host/setup.py ble-key`.
 Keep this folder where it is afterwards: Claude Code will point to it.
 """
@@ -109,11 +109,11 @@ def pick_touch28_port():
 
 
 def touch_setup(board, no_flash):
-    """The boards with a 320x240 touch screen: the CYD, and the Waveshare ESP32-S3-Touch-LCD-2.8."""
+    """The boards with a touch screen: the CYD, the Waveshare ESP32-S3-Touch-LCD-2.8 and the Guition JC3248W535."""
     needs_key = True
     setup = ROOT / "host" / "setup.py"
     if not no_flash:
-        print(f"\nPlug the {'CYD' if board == 'cyd' else 'Waveshare board'} in with its USB cable (no button needed).")
+        print(f"\nPlug the { {'cyd': 'CYD', 'touch28': 'Waveshare board', 'jc3248': 'Guition board'}[board]} in with its USB cable (no button needed).")
         input("Then press Enter...")
         port = pick_cyd_port() if board == "cyd" else pick_touch28_port()
         stop_bridge()
@@ -140,10 +140,10 @@ def main():
         run("-m", "pip", "install", "-r", ROOT / "requirements.txt")
     stop_bridge()
     board = sys.argv[sys.argv.index("--board") + 1] if "--board" in sys.argv else None
-    while board not in ("cyd", "touch28", "dongle", "tdisplay"):
+    while board not in ("cyd", "touch28", "jc3248", "dongle", "tdisplay"):
         board = input("Which board? cyd (ESP32-2432S028, 2.8\" touch), touch28 (Waveshare ESP32-S3-Touch-LCD-2.8), "
-                      "dongle (ESP32-S3, 0.96\" screen) or tdisplay (LilyGO T-Display S3) ").strip().lower()
-    if board in ("cyd", "touch28"):
+                      "jc3248 (Guition JC3248W535, 3.5\" touch), dongle (ESP32-S3, 0.96\" screen) or tdisplay (LilyGO T-Display S3) ").strip().lower()
+    if board in ("cyd", "touch28", "jc3248"):
         return touch_setup(board, "--no-flash" in sys.argv)
     tdisplay = board == "tdisplay"
     if "--no-flash" not in sys.argv:

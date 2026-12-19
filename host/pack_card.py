@@ -13,7 +13,9 @@ FOLDERS = {"host": "*.py", "sprites": "*.py", "tools": "*.py", "release": "*.bin
            "firmware-cyd": "*.ini", "firmware-cyd/include": "*.h", "firmware-cyd/src": "*.*",
            "firmware-waveshare": "*.[ic][ns][iv]", "firmware-waveshare/include": "*.h", "firmware-waveshare/src": "*.*",
            "firmware-waveshare/assets": "*.*",
-           "release/cyd": "*.bin", "release/touch28": "*.bin",
+           "release/cyd": "*.bin", "release/touch28": "*.bin", "release/jc3248": "*.bin",
+           "firmware-jc3248": "*.[ic][ns][iv]", "firmware-jc3248/include": "*.h", "firmware-jc3248/src": "*.*",
+           "firmware-jc3248/assets": "*.*", "firmware-jc3248/test-bringup": "*.cpp",
            ".claude/skills/plant-setup": "*.md"}
 
 

@@ -3,8 +3,8 @@
 A tiny USB dongle that keeps you company while you work with [Claude Code](https://claude.com/claude-code),
 and holds a tree that grows with the days you spend there. [Where it comes from](SEED.md).
 
-It also runs on the **[CYD touch screen](#on-a-cyd-esp32-2432s028)**, the **[Waveshare 2.8" touch board](#on-a-waveshare-esp32-s3-touch-lcd-28)**
-and the **[LilyGO T-Display S3](#on-a-lilygo-t-display-s3)**, with or without a cable. The dongle has two firmwares:
+It also runs on the **[CYD touch screen](#on-a-cyd-esp32-2432s028)**, the **[Waveshare 2.8" touch board](#on-a-waveshare-esp32-s3-touch-lcd-28)**,
+the **[Guition 3.5" touch board](#on-a-guition-jc3248w535)** and the **[LilyGO T-Display S3](#on-a-lilygo-t-display-s3)**, with or without a cable. The dongle has two firmwares:
 the first one (`firmware/`) and a newer one built on LVGL, with Bluetooth ([see below](#dongle-with-lvgl-and-bluetooth)).
 
 <p align="center"><img src="docs/wish.gif" alt="The gardener plants a seed and stays through the seasons"></p>
@@ -225,6 +225,36 @@ automatic turning and the upright layouts are new and little tried. The V2 chip 
 `python host/setup.py flash --board touch28 --port COMx`. To rebuild: `pio run -d firmware-waveshare`, then copy
 `bootloader.bin`, `partitions.bin` and `firmware.bin` from `firmware-waveshare/.pio/build/touch28/` to `release/touch28/`.
 
+## On a Guition JC3248W535
+
+The JC3248W535 is an ESP32-S3 board with a 3.5" 480x320 capacitive touch screen, a speaker output, a battery connector
+and an SD slot. It has its own firmware (`firmware-jc3248/`, pins in `src/board.h`), with everything
+[on the CYD](#on-a-cyd-esp32-2432s028) except the light on the back, drawn for its larger screen. It can also be held
+upright.
+
+    python plant.py --board jc3248
+
+![JC3248W535 screens](docs/jc3248.png)
+
+*Screenshots from the board, with made-up data.*
+
+- **Sound,** with a speaker connected: a short signal for a question, a finished task, an error and a low battery, and
+  one more if a question has waited two minutes. **More > Sound:** Off, Low or High.
+- **Four ways up:** **More > Turn screen** (or the BOOT button) turns it a quarter. There is no motion sensor.
+- **Battery:** the percent on the status page and the voltage under **More > Battery**, estimated as on the Waveshare:
+  tap the row once the battery is full to set 100%.
+- **Eco mode:** on battery and idle for a minute, the screen goes off; a touch or a message from Claude wakes it.
+- **Power off:** tap the row twice. The chip sleeps; the BOOT button wakes it.
+- **SD card** (optional, a second copy of the garden): looked for at start only.
+- **Bluetooth:** pair it on the power it will stay on. The computer collects the board's key in the ten minutes after
+  pairing, and a restart in between ends that (forget it on both sides and pair again, or run
+  `python host/setup.py ble-key` with the board on USB).
+
+Tried on one board (JC3248W535EN): screen, touch, speaker, Bluetooth and running on the battery. Power off and the
+SD card have not been tried. Flash by hand: `python host/setup.py flash --board jc3248 --port COMx`. To rebuild:
+`pio run -d firmware-jc3248`, then copy `bootloader.bin`, `partitions.bin` and `firmware.bin` from
+`firmware-jc3248/.pio/build/jc3248/` to `release/jc3248/`.
+
 ## On a LilyGO T-Display S3
 
 ![T-Display S3](docs/tdisplay.png)
@@ -289,11 +319,11 @@ It holds the serial port, so stop it before flashing:
 
 ## Change it, or plant it elsewhere
 
-- Animations and scenes are plain drawing code in `sprites/` (dongle) and `firmware-cyd/src/scenes.h` (CYD), `firmware-waveshare/src/scenes.h` (Waveshare) and `firmware-lvgl/src/scenes.h` (LVGL dongle, which also draws its garden with them).
+- Animations and scenes are plain drawing code in `sprites/` (dongle) and `firmware-cyd/src/scenes.h` (CYD), `firmware-waveshare/src/scenes.h` (Waveshare), `firmware-jc3248/src/scenes.h` (Guition) and `firmware-lvgl/src/scenes.h` (LVGL dongle, which also draws its garden with them).
   The bigger critter of the touch boards is drawn by `firmware-tdisplay/assets/make_mascot.py`; `assets/make_mascot.py` in
   `firmware-cyd` and `firmware-waveshare` packs it for each.
 - Firmware: `cd firmware` (first dongle firmware) or `cd firmware-lvgl` (LVGL and Bluetooth), then `pio run -t upload`
-  ([PlatformIO](https://platformio.org)). The CYD's is `firmware-cyd`, the Waveshare's `firmware-waveshare`. Copy new `.bin` files to the matching `release/` folder.
+  ([PlatformIO](https://platformio.org)). The CYD's is `firmware-cyd`, the Waveshare's `firmware-waveshare`, the Guition's `firmware-jc3248`. Copy new `.bin` files to the matching `release/` folder.
 - Another board: the screen pins and offsets are at the top of `firmware/src/main.cpp` (and `firmware-lvgl/src/main.cpp`), the SD pins in
   `mountSd()`, the button in `BUTTON`. Layouts assume 160x80. Ports to other hardware are welcome:
   every one is another place for a seed.
