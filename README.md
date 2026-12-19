@@ -308,8 +308,8 @@ its own firmware (`firmware-m5/`): the T-Display's screens at three quarters, th
 - **Bluetooth:** More > Bluetooth > **Pair**, then add the board in the computer's Bluetooth settings and type the code.
 - **The garden** lives in the chip's own flash.
 
-Tried on one board: screen, both buttons, beep, light, battery, power off, Bluetooth and planting a seed. It was flashed
-with esptool directly; the installer's steps for it have not been run. To go back to M5Stack's firmware, restore your
+Tried on one board: screen, both buttons, beep, light, battery, power off, Bluetooth and planting a seed. The installer's
+backup and flash steps work on it (the backup takes about seven minutes). To go back to M5Stack's firmware, restore your
 backup or use M5Burner. Flash by hand: `python host/setup.py flash --board m5plus --port COMx`. To rebuild:
 `pio run -d firmware-m5`, then copy `bootloader.bin`, `partitions.bin` and `firmware.bin` from
 `firmware-m5/.pio/build/m5plus/` to `release/m5plus/`.
