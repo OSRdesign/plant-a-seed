@@ -117,7 +117,7 @@ def identify(port):
     size = re.search(r"Detected flash size: (\d+)MB", out)
     mac = re.search(r"MAC: ([0-9a-f:]+)", out)
     name = chip.group(1) if chip else "unknown"
-    family = "ESP32-S3" if "S3" in name else "ESP32" if name.startswith(("ESP32-D0", "ESP32-U4", "ESP32-PICO")) or name == "ESP32" else name
+    family = "ESP32-S3" if "S3" in name else "ESP32-C6" if "C6" in name else "ESP32" if name.startswith(("ESP32-D0", "ESP32-U4", "ESP32-PICO")) or name == "ESP32" else name
     return {"chip": name, "family": family, "flash_mb": int(size.group(1)) if size else 0,
             "mac": mac.group(1) if mac else ""}
 
