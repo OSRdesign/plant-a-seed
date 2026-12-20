@@ -2,7 +2,7 @@
 
     python plant.py              do everything, asking before each change
     python plant.py --no-flash   the board already runs this firmware
-    python plant.py --board cyd  skip the question: cyd, touch28, round128, jc3248, c6lcd147, m5plus, dongle or tdisplay (LilyGO T-Display S3)
+    python plant.py --board cyd  skip the question: cyd, touch28, round128, rp2040-128, jc3248, c6lcd147, m5plus, dongle or tdisplay (LilyGO T-Display S3)
     python plant.py --classic    dongle: flash the first firmware (no LVGL, no Bluetooth, button answers permissions)
 
 Dongle (ESP32-S3, LVGL firmware with Bluetooth, display only: you answer on the computer): install the Python packages, flash the firmware, draw the
@@ -155,6 +155,24 @@ def c6_setup(no_flash):
           "For Bluetooth: on the board, More > Bluetooth, hold on Pair, then add it in the computer's settings.")
 
 
+def rp2040_setup(no_flash):
+    """The Waveshare RP2040-Touch-LCD-1.28: touch, cable only (the chip has no radio)."""
+    setup = ROOT / "host" / "setup.py"
+    if not no_flash:
+        print("\nPlug the RP2040 board in while holding its BOOT button: a drive called RPI-RP2 appears.")
+        input("Then press Enter...")
+        stop_bridge()
+        print("This replaces whatever firmware is on the board. It cannot be backed up from here; Waveshare's demo\n"
+              "can be downloaded again from its wiki.")
+        if not ask("Flash it?"):
+            sys.exit("Nothing was changed.")
+        run(setup, "flash", "--board", "rp2040-128")
+    if ask("\nConnect Claude Code, in all your projects?"):
+        button = ask("Also let the screen's buttons ALLOW or DENY Claude Code permission requests?", default=False)
+        run(setup, "connect", "--statusline", *(["--button"] if button else []))
+    print("\nReady. Start Claude Code and send a prompt. Keep the board on its USB cable.")
+
+
 def m5_setup(no_flash):
     """The M5StickC Plus 1.1: two buttons, display only, nothing to upload."""
     setup = ROOT / "host" / "setup.py"
@@ -182,11 +200,13 @@ def main():
         run("-m", "pip", "install", "-r", ROOT / "requirements.txt")
     stop_bridge()
     board = sys.argv[sys.argv.index("--board") + 1] if "--board" in sys.argv else None
-    while board not in ("cyd", "touch28", "round128", "jc3248", "c6lcd147", "m5plus", "dongle", "tdisplay"):
-        board = input("Which board? cyd (ESP32-2432S028, 2.8\" touch), touch28 (Waveshare ESP32-S3-Touch-LCD-2.8), round128 (Waveshare ESP32-S3-Touch-LCD-1.28, round), "
+    while board not in ("cyd", "touch28", "round128", "rp2040-128", "jc3248", "c6lcd147", "m5plus", "dongle", "tdisplay"):
+        board = input("Which board? cyd (ESP32-2432S028, 2.8\" touch), touch28 (Waveshare ESP32-S3-Touch-LCD-2.8), round128 (Waveshare ESP32-S3-Touch-LCD-1.28, round), rp2040-128 (Waveshare RP2040-Touch-LCD-1.28, round), "
                       "jc3248 (Guition JC3248W535, 3.5\" touch), c6lcd147 (Waveshare ESP32-C6-LCD-1.47), m5plus (M5StickC Plus 1.1), dongle (ESP32-S3, 0.96\" screen) or tdisplay (LilyGO T-Display S3) ").strip().lower()
     if board in ("cyd", "touch28", "round128", "jc3248"):
         return touch_setup(board, "--no-flash" in sys.argv)
+    if board == "rp2040-128":
+        return rp2040_setup("--no-flash" in sys.argv)
     if board == "c6lcd147":
         return c6_setup("--no-flash" in sys.argv)
     if board == "m5plus":

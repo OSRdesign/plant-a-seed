@@ -4,7 +4,7 @@
     packages                       install the Python packages
     identify --port P              ask the chip what it is (restarts the board, writes nothing)
     backup   --port P              save the whole flash to backup/ and verify it
-    flash    --port P --board B    write the ready-made firmware (B: cyd, touch28, round128, jc3248, c6lcd147, m5plus, dongle, dongle-lvgl or tdisplay). Replaces what is there
+    flash    --port P --board B    write the ready-made firmware (B: cyd, touch28, round128, rp2040-128, jc3248, c6lcd147, m5plus, dongle, dongle-lvgl or tdisplay). Replaces what is there
     restore  --port P --file F     put a backup back
     hello    --port P              is the companion answering?
     content                        dongle only: draw the animations, copy them and the project to its SD card
@@ -27,6 +27,7 @@ import argparse
 import importlib.util
 import json
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -47,6 +48,8 @@ BOARDS = {
     "round128": {"chip": "ESP32-S3", "mb": 16, "baud": "460800", "folder": "release/round128",
                  "parts": (("0x0", "bootloader.bin"), ("0x8000", "partitions.bin"),
                            ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
+    # an RP2040 is not an ESP32: it takes one file, copied onto the drive it shows in boot mode
+    "rp2040-128": {"chip": "RP2040", "mb": 4, "folder": "release/rp2040-128", "uf2": "firmware.uf2"},
     "jc3248": {"chip": "ESP32-S3", "mb": 16, "baud": "460800", "folder": "release/jc3248",
                "parts": (("0x0", "bootloader.bin"), ("0x8000", "partitions.bin"),
                          ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
@@ -136,7 +139,8 @@ def cmd_check(_):
     boards = []
     if "pyserial" not in missing:
         from serial.tools import list_ports
-        kinds = {(0x303A, 0x1001): "ESP32-S3 or C6 USB (dongle and others)", (0x1A86, 0x55D3): "CH343 serial: likely the round Waveshare 1.28", (0x1A86, 0x7523): "CH340 serial: likely a CYD",
+        kinds = {(0x303A, 0x1001): "ESP32-S3 or C6 USB (dongle and others)", (0x1A86, 0x55D3): "CH343 serial: likely the round Waveshare 1.28",
+                 (0x2E8A, 0x000A): "RP2040 USB: likely the round Waveshare RP2040 1.28", (0x1A86, 0x7523): "CH340 serial: likely a CYD",
                  (0x0403, 0x6001): "FTDI serial: likely an M5StickC Plus", (0x1A86, 0x55D4): "CH9102 serial: likely an M5StickC Plus"}
         boards = [{"port": p.device, "looks_like": kinds.get((p.vid, p.pid), "other"), "name": p.description}
                   for p in list_ports.comports() if p.vid]
@@ -156,7 +160,7 @@ def cmd_check(_):
     folders = sorted(str(f.parent) for f in folders if f)
     print(json.dumps({
         "python": sys.version.split()[0], "os": sys.platform, "folder": str(ROOT), "missing_packages": missing,
-        "serial_devices": boards,
+        "serial_devices": boards, "rp2040_drives": uf2_drives(),
         "claude": {"hooks_installed": installed, "points_to": folders,
                    "points_here": folders == [str(ROOT)], "button_can_approve": BASE + "/permission" in hooks,
                    "status_line": "none" if line is None else
@@ -198,8 +202,67 @@ def cmd_backup(a):
     print(f"Backed up and verified: {path}")
 
 
+def uf2_drives():
+    """The drives an RP2040 shows in boot mode (BOOT held while plugging in)."""
+    if sys.platform == "win32":
+        roots = [Path(f"{letter}:/") for letter in "DEFGHIJKLMNOPQRSTUVWXYZ"]
+    else:
+        roots = [p for pattern in ("Volumes/*", "media/*/*", "run/media/*/*") for p in Path("/").glob(pattern)]
+    found = []
+    for root in roots:
+        try:
+            if "RPI-RP2" in (root / "INFO_UF2.TXT").read_text(errors="replace"):
+                found.append(str(root))
+        except OSError:
+            pass
+    return found
+
+
+def rp2040_ports():
+    from serial.tools import list_ports
+    return [p.device for p in list_ports.comports() if (p.vid, p.pid) == (0x2E8A, 0x000A)]
+
+
+def flash_uf2(a, board):
+    stop_bridge()
+    if not uf2_drives() and a.port:  # a running board restarts into boot mode when its port is opened at 1200 baud
+        if a.port not in rp2040_ports():
+            sys.exit(f"Not writing: {a.port} is not an RP2040.")
+        import serial
+        try:
+            s = serial.Serial()
+            s.port, s.baudrate, s.dtr = a.port, 1200, True
+            s.open()
+            time.sleep(0.2)
+            s.dtr = False
+            s.close()
+        except serial.SerialException:
+            pass  # the port vanishes as the board restarts
+    for _ in range(20):
+        if uf2_drives():
+            break
+        time.sleep(0.5)
+    drives = uf2_drives()
+    if len(drives) != 1:
+        sys.exit(f"Expected one RPI-RP2 drive, found {len(drives)}. Unplug the board, hold BOOT, plug it in, and retry.")
+    shutil.copy(ROOT / board["folder"] / board["uf2"], Path(drives[0]) / board["uf2"])
+    for _ in range(30):
+        time.sleep(0.5)
+        if rp2040_ports():
+            break
+    if len(rp2040_ports()) != 1:
+        sys.exit("Written, but the board has not come back as one serial port: unplug it and plug it in again.")
+    a.port = rp2040_ports()[0]
+    time.sleep(2)
+    cmd_hello(a)
+
+
 def cmd_flash(a):
     board = BOARDS[a.board]
+    if "uf2" in board:
+        return flash_uf2(a, board)
+    if not a.port:
+        sys.exit("--port is needed for this board.")
     info = identify(a.port)
     if info["family"] != board["chip"] or info["flash_mb"] < board["mb"]:
         sys.exit(f"Not writing: this is {info['chip']} with {info['flash_mb']} MB, "
@@ -377,7 +440,7 @@ def main():
                  "bridge", "status", "demo", "ask-test", "ble-key", "ble-enroll", "ble-pair", "ble-reset", "saver", "ble-test", "ble-forget"):
         p = sub.add_parser(name)
         if name in ("identify", "backup", "flash", "restore", "hello"):
-            p.add_argument("--port", required=True)
+            p.add_argument("--port", required=name != "flash")  # an RP2040 in boot mode has none
         if name in ("ble-test", "ble-forget"):
             p.add_argument("--board", required=name == "ble-forget")
         if name == "flash":

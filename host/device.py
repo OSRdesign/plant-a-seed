@@ -11,11 +11,12 @@ CYD = (0x1A86, 0x7523)     # CH340 serial chip (also on many other boards: the g
 M5 = ((0x0403, 0x6001), (0x1A86, 0x55D4))  # M5StickC Plus: FTDI, or CH9102 on later ones
 ROUND = (0x1A86, 0x55D3)  # Waveshare ESP32-S3-Touch-LCD-1.28: a CH343 serial chip
 SERIAL_CHIPS = (CYD, ROUND) + M5  # serial chips that restart their board when DTR and RTS move
+PICO = (0x2E8A, 0x000A)    # RP2040's own USB: Waveshare RP2040-Touch-LCD-1.28
 
 
 def find_ports():
     ports = list(list_ports.comports())
-    return [p for wanted in (DONGLE,) + SERIAL_CHIPS for p in ports if (p.vid, p.pid) == wanted]
+    return [p for wanted in (DONGLE, PICO) + SERIAL_CHIPS for p in ports if (p.vid, p.pid) == wanted]
 
 
 RETRY_AFTER = 600   # seconds before a port that did not answer is tried again

@@ -1,6 +1,6 @@
 ---
 name: plant-setup
-description: Guided setup of Plant a seed on this computer and a board (CYD ESP32-2432S028, Waveshare ESP32-S3-Touch-LCD-2.8, Waveshare ESP32-S3-Touch-LCD-1.28 (round), Guition JC3248W535, Waveshare ESP32-C6-LCD-1.47, M5StickC Plus 1.1, LilyGO T-Display S3 or the ESP32-S3 dongle) - packages, backup, flashing, Claude Code hooks, tests, Bluetooth. Use when the user asks to set up, install, flash, pair, repair or uninstall the companion.
+description: Guided setup of Plant a seed on this computer and a board (CYD ESP32-2432S028, Waveshare ESP32-S3-Touch-LCD-2.8, Waveshare ESP32-S3-Touch-LCD-1.28 (round), Waveshare RP2040-Touch-LCD-1.28 (round), Guition JC3248W535, Waveshare ESP32-C6-LCD-1.47, M5StickC Plus 1.1, LilyGO T-Display S3 or the ESP32-S3 dongle) - packages, backup, flashing, Claude Code hooks, tests, Bluetooth. Use when the user asks to set up, install, flash, pair, repair or uninstall the companion.
 ---
 
 # Guide the user through the setup
@@ -41,6 +41,11 @@ only that one. Run `check` and pick the port.
   `identify` shows ESP32-S3, 16 MB. Swipe left or right = pages; tap a little mascot, or drag along the rim = that
   session; hold the big mascot = today's summary. Settings has screen orientation (four ways, by hand), face down
   sleeps, eco mode and power off (BOOT turns it on again). Pair under **Settings > Bluetooth > Start Pairing**.
+- Waveshare RP2040-Touch-LCD-1.28 (`--board rp2040-128`): looks like the round ESP32-S3 board but has an RP2040, so **no
+  Bluetooth**: USB only. No `identify` or `backup` (say so before flashing; Waveshare's demo can be downloaded again).
+  To flash: they hold BOOT while plugging it in (a drive **RPI-RP2** appears), then `flash --board rp2040-128` with no
+  port. A board already running Plant a seed needs no button: `flash --board rp2040-128 --port P`. Approving from the
+  screen works as on the other touch boards. Do not offer the web flasher or Bluetooth for it.
 - LilyGO T-Display S3 (`--board tdisplay`, 170x320, two buttons, no SD): same as `dongle-lvgl` (display only, BOOT while plugging in to flash), the mascot is inside the firmware, nothing else to upload (`plant.py --board tdisplay` does all of it). The other button goes back a page; the last page, More, has the settings (screensaver incl. zen garden, Bluetooth, brightness, eco mode, turn screen, power off).
 - Dongle: they must hold its button **while** plugging it in to flash. The `dongle-lvgl` firmware is a display only: it shows
   progress and stats, and draws attention (a card and a flashing bar) when Claude needs them. It never answers permissions.
@@ -64,7 +69,7 @@ Two ways to flash; let them choose:
 Recommend a backup of what is on the board now (a few minutes; longer for 16 MB): `backup --port P`.
 Skip only if they say so, or the board already runs this firmware (`hello --port P` answers).
 
-Ask before writing, saying it replaces the board's firmware: `flash --port P --board cyd|touch28|round128|jc3248|c6lcd147|m5plus|dongle|dongle-lvgl|tdisplay`. For the dongle ask which firmware: `dongle-lvgl` (new screens and
+Ask before writing, saying it replaces the board's firmware: `flash --port P --board cyd|touch28|round128|rp2040-128|jc3248|c6lcd147|m5plus|dongle|dongle-lvgl|tdisplay`. For the dongle ask which firmware: `dongle-lvgl` (new screens and
 Bluetooth, tried on one board) or `dongle` (the first one, no Bluetooth).
 For the dongle, ask them to unplug and replug without the button, find the port again (`check`), then `hello`.
 

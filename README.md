@@ -3,8 +3,8 @@
 [![Latest release](https://img.shields.io/github/v/release/OSRdesign/plant-a-seed?color=d97757)](https://github.com/OSRdesign/plant-a-seed/releases/latest)
 [![Stars](https://img.shields.io/github/stars/OSRdesign/plant-a-seed?color=d97757)](https://github.com/OSRdesign/plant-a-seed/stargazers)
 [![For Claude Code](https://img.shields.io/badge/for-Claude%20Code-d97757)](https://claude.com/claude-code)
-[![Boards](https://img.shields.io/badge/boards-8-3fa650)](#set-it-up-with-claude)
-[![ESP32](https://img.shields.io/badge/ESP32-%7C%20S3%20%7C%20C6-555555)](https://www.espressif.com/en/products/socs)
+[![Boards](https://img.shields.io/badge/boards-9-3fa650)](#set-it-up-with-claude)
+[![ESP32](https://img.shields.io/badge/ESP32-%7C%20S3%20%7C%20C6%20%2B%20RP2040-555555)](https://www.espressif.com/en/products/socs)
 [![PlatformIO](https://img.shields.io/badge/built%20with-PlatformIO-f5822a)](https://platformio.org)
 [![License](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-blue)](LICENSE)
 
@@ -13,6 +13,7 @@ and holds a tree that grows with the days you spend there. [Where it comes from]
 
 It also runs on the **[CYD touch screen](#on-a-cyd-esp32-2432s028)**, the **[Waveshare 2.8" touch board](#on-a-waveshare-esp32-s3-touch-lcd-28)**,
 the **[round Waveshare 1.28" touch board](#on-a-waveshare-esp32-s3-touch-lcd-128-round)**,
+the **[round Waveshare RP2040 1.28" board](#on-a-waveshare-rp2040-touch-lcd-128-round)** (cable only),
 the **[Guition 3.5" touch board](#on-a-guition-jc3248w535)**,
 the **[Waveshare ESP32-C6 1.47" board](#on-a-waveshare-esp32-c6-lcd-147)**,
 the **[M5StickC Plus 1.1](#on-an-m5stickc-plus-11)** and the **[LilyGO T-Display S3](#on-a-lilygo-t-display-s3)**, with or without a cable. The dongle has two firmwares:
@@ -272,6 +273,29 @@ Tried on one board: touch, approving from the screen and running on the battery.
 off and Bluetooth are little tried or not tried. Flash by hand: `python host/setup.py flash --board round128 --port COMx`.
 To rebuild: `pio run -d firmware-round`, then copy `bootloader.bin`, `partitions.bin` and `firmware.bin` from
 `firmware-round/.pio/build/round128/` to `release/round128/`.
+
+## On a Waveshare RP2040-Touch-LCD-1.28 (round)
+
+The [RP2040-Touch-LCD-1.28](https://www.waveshare.com/wiki/RP2040-Touch-LCD-1.28) is the same round screen on a
+Raspberry Pi RP2040. It has its own firmware (`firmware-rp2040/`) with the interface of
+[the round ESP32-S3 board](#on-a-waveshare-esp32-s3-touch-lcd-128-round): little mascots circling the big one.
+
+**The chip has no radio, so there is no Bluetooth: it works on the USB cable only.**
+
+    python plant.py --board rp2040-128
+
+Hold **BOOT** while plugging it in (a drive called RPI-RP2 appears); the installer copies one file onto it. There is no
+backup from here: Waveshare's demo can be downloaded again from the wiki.
+
+- **Approve on the screen** (optional), the screensaver while Claude is idle, the garden, face down to sleep and four
+  ways up work as on the other round board.
+- **Battery:** its voltage can only be read while USB is unplugged, so no percentage shows on the cable.
+- **Power off** darkens the screen until you touch it; the chip keeps running.
+
+Tried on one board: the screens (by screenshot), reading the motion sensor and the connection to the computer. Touch,
+face down, turning the screen and the battery are little tried or not tried. Flash by hand: `python host/setup.py flash --board rp2040-128` (with `--port COMx` if it
+already runs Plant a seed). To rebuild: `pio run -d firmware-rp2040`, then copy `firmware.uf2` from
+`firmware-rp2040/.pio/build/rp2040_128/` to `release/rp2040-128/`.
 
 ## On a Guition JC3248W535
 
