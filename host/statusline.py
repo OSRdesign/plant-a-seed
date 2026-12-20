@@ -5,9 +5,8 @@ Never starts the bridge, never fails: with nothing to say it prints the model's 
 """
 import json
 import sys
-import urllib.request
 
-URL = "http://127.0.0.1:47653/statusline"
+from hook import post
 
 
 def pick(data, *path):
@@ -33,8 +32,7 @@ def main():
     print(summary(data))
     keep = {k: data.get(k) for k in ("session_id", "model", "context_window", "cost", "rate_limits")}
     try:
-        req = urllib.request.Request(URL, data=json.dumps(keep).encode(), headers={"Content-Type": "application/json"})
-        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=0.5).read()
+        post("/statusline", json.dumps(keep).encode(), 0.5)
     except Exception:
         pass
 

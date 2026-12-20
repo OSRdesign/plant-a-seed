@@ -14,6 +14,7 @@ import unicodedata
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import serial
 
@@ -34,6 +35,7 @@ NEVER_ASK = {"AskUserQuestion", "ExitPlanMode"}  # these need the real dialog
 
 lock = threading.RLock()
 link = None               # serial port
+sent = {}                 # tag -> the last line of that kind this link has had
 sessions = {}             # session_id -> {state, title, detail, at}
 projects = {}             # session_id -> folder name first seen (later cwds may be subfolders)
 question = None           # {id, event, answer, session}
@@ -44,6 +46,9 @@ crew = {}                 # session_id -> {agent_id: what that subagent is doing
 BRAKE_SECONDS = 600       # a pulled brake lets go after this, or at your next prompt
 braked = {}               # session_id -> when the brake was pulled on the screen
 STOPPED = "Stopped by the user with the brake on the companion screen."
+QUIET = ("idle", "sleep", "done")  # states in which nothing is being worked on
+ANSWERED = ("Stop", "PostToolUse", "PostToolUseFailure", "UserPromptSubmit", "SessionEnd")  # the PC dialog is over
+CHANGES_ONLY = ("S", "T", "U", "F", "J", "R", "W", "A", "G")  # screen lines that need not be said twice
 MAX_ROWS = 8              # sessions and subagents listed on the CYD
 LONG_TASK = 300           # seconds of work after which finishing is worth a bigger signal
 FULL_CONTEXT = 80         # percent
@@ -60,6 +65,8 @@ away = Away()
 def clean(text, limit):
     """ASCII only, no protocol characters. Returns (text, lossless)."""
     text = str(text).replace("\r", "").replace("\t", "  ")
+    cut = len(text) > 8 * limit  # no point in converting a whole file to keep a few characters of it
+    text = text[:8 * limit]
     out, lossless = [], True
     for ch in unicodedata.normalize("NFKD", text):
         if unicodedata.combining(ch):
@@ -72,17 +79,24 @@ def clean(text, limit):
             out.append("?")
             lossless = False
     joined = "".join(out)
-    return joined[:limit], lossless and len(joined) <= limit
+    return joined[:limit], lossless and not cut and len(joined) <= limit
 
 
-def send(*fields):
-    global link
+def send(*fields, changed_only=False):
+    """One line to the screen. With changed_only, a line it already has is not said again."""
     with lock:
-        if link:
-            try:
-                link.write(("\t".join(str(f) for f in fields) + "\n").encode())
-            except (serial.SerialException, OSError):
-                drop()
+        if not link:
+            return
+        line = "\t".join(str(f) for f in fields) + "\n"
+        tag = str(fields[0])
+        if tag in CHANGES_ONLY:
+            if changed_only and sent.get(tag) == line:
+                return
+            sent[tag] = line
+        try:
+            link.write(line.encode())
+        except (serial.SerialException, OSError):
+            drop()
 
 
 def drop():
@@ -96,10 +110,11 @@ def drop():
             except Exception:
                 pass
         link = None
+        sent.clear()
 
 
-def current():
-    """The most interesting session: busy ones first, then the latest."""
+def age_sessions():
+    """Forget silent sessions; a finished one settles down, an idle one falls asleep."""
     now = time.time()
     for sid in [k for k, v in sessions.items() if now - v["at"] > 3600]:
         del sessions[sid]
@@ -108,9 +123,14 @@ def current():
             v.update(state="idle", title="Ready", detail="your turn")
         elif v["state"] == "idle" and now - v["at"] > 600:
             v.update(state="sleep", title="zzz", detail="")
+
+
+def current():
+    """The most interesting session: busy ones first, then the latest."""
+    age_sessions()
     if not sessions:
         return {"state": "sleep", "title": "zzz", "detail": "waiting for Claude"}
-    busy = lambda v: v["state"] not in ("idle", "sleep", "done")
+    busy = lambda v: v["state"] not in QUIET
     return max(sessions.values(), key=lambda v: (v["state"] == "ask", busy(v), v["at"]))
 
 
@@ -121,7 +141,7 @@ def rows():
         for sid in [k for k in store if k not in sessions]:
             del store[sid]
     out = []
-    urgent = lambda s: (sessions[s]["state"] == "ask", sessions[s]["state"] not in ("idle", "sleep", "done"),
+    urgent = lambda s: (sessions[s]["state"] == "ask", sessions[s]["state"] not in QUIET,
                         sessions[s]["at"])
     for sid in sorted(sessions, key=urgent, reverse=True):
         whole, mine = sessions[sid], own.get(sid)
@@ -136,11 +156,11 @@ def rows():
     return out[:MAX_ROWS]
 
 
-def send_rows():
+def send_rows(changed_only=False):
     """Only the CYD reads this: one field per row, its parts separated by 0x1F."""
     send("A", *("\x1f".join((str(d), state, clean(name.replace("\n", " "), 16)[0].replace("\x1f", " "),
                              clean(what, 30)[0].replace("\x1f", " "), str(secs)))
-                for d, state, name, what, secs in rows()))
+                for d, state, name, what, secs in rows()), changed_only=changed_only)
 
 
 def track(p, event, sid):
@@ -168,7 +188,7 @@ def track(p, event, sid):
 
 
 def working(sid):
-    return sessions[sid]["state"] not in ("idle", "sleep", "done") or bool(crew.get(sid))
+    return sessions[sid]["state"] not in QUIET or bool(crew.get(sid))
 
 
 def pull_brake():
@@ -176,7 +196,7 @@ def pull_brake():
     for sid in sessions:
         if working(sid):
             braked[sid] = time.time()
-    refresh()
+    refresh(full=True)
 
 
 def brake(p, event, sid):
@@ -200,32 +220,34 @@ def brake(p, event, sid):
     return reply
 
 
-def send_recap():
+def send_recap(changed_only=False):
     """What happened while you were away; the CYD shows it at your first touch."""
     names = [projects.get(sid) or "a session" for sid, v in sessions.items() if sid != "demo" and
              (v["state"] == "ask" or (question and question["session"] == sid))]
     number, *rest = away.fields(names)
     if rest:
         rest[2], rest[3] = clean(rest[2], 40)[0], clean(rest[3], 30)[0]
-    send("W", number, *rest)
+    send("W", number, *rest, changed_only=changed_only)
 
 
-def refresh():
+def refresh(full=False):
+    """Everything the screen shows. Unless full, only the lines that changed since it last had them."""
     v = current()
     title, detail = v["title"], v["detail"]
     if any(s is v and sid in braked and working(sid) for sid, s in sessions.items()):
         title, detail = "Stopping", "at the next step"
-    send("S", v["state"], clean(title, 13)[0], clean(detail, 140)[0], len(sessions))
-    send("T", stats["done"], stats["tools"], stats["allow"], stats["deny"])
-    send("U", *usage.fields(clean))  # only the CYD's screen reads this one, and the next
-    send("F", *usage.forecast_fields())
-    send("J", *jar.head())  # the screen asks with J? when it lacks the newest note
-    send("R", *ribbon.fields())
-    send_recap()
-    send_rows()
+    only = not full
+    send("S", v["state"], clean(title, 13)[0], clean(detail, 140)[0], len(sessions), changed_only=only)
+    send("T", stats["done"], stats["tools"], stats["allow"], stats["deny"], changed_only=only)
+    send("U", *usage.fields(clean), changed_only=only)  # only the CYD's screen reads this one, and the next
+    send("F", *usage.forecast_fields(), changed_only=only)
+    send("J", *jar.head(), changed_only=only)  # the screen asks with J? when it lacks the newest note
+    send("R", *ribbon.fields(), changed_only=only)
+    send_recap(only)
+    send_rows(only)
     now = time.localtime()
     day = time.strftime("%Y%m%d", now)
-    send("G", day, now.tm_hour, int(visited == day))
+    send("G", day, now.tm_hour, int(visited == day), changed_only=only)
 
 
 def save_stats():
@@ -285,8 +307,48 @@ def on_context(p):
     context[sid] = used
 
 
+def answered_elsewhere(sid, event):
+    """The session went on, so its question was answered on the PC: take the card off the screen."""
+    global shown
+    if event not in ANSWERED:
+        return
+    if question and question["session"] == sid:
+        send("X", question["id"])  # it was answered somewhere else
+        question["event"].set()
+    if shown and shown["session"] == sid:
+        send("X", shown["id"])  # answered on the PC: take the card off the display
+        shown = None
+
+
+def status_for(event, p):
+    """(state, title, detail) for an event that changes what a session is doing, else None."""
+    if event == "SessionStart":
+        return "idle", "Hello!", os.path.basename(p.get("cwd", ""))
+    if event in ("UserPromptSubmit", "PostToolUse"):
+        return "think", "Thinking", ""
+    if event == "PreToolUse":
+        return describe(p.get("tool_name", ""), p.get("tool_input"))
+    if event == "PostToolUseFailure":
+        return "oops", "Oops", p.get("tool_name", "") + " failed"
+    if event == "Stop":
+        return "done", "Done!", "your turn"
+    if event == "Notification" and p.get("notification_type") in ("permission_prompt", "elicitation_dialog",
+                                                                 "agent_needs_input"):
+        return "ask", "Need you!", "look at the PC"
+    return None
+
+
+def finished(p, sid):
+    """A session's turn is over: count it, and keep it for the summary and the jar."""
+    stats["done"] += 1
+    save_stats()
+    if sid != "demo":
+        away.done(project(p))
+    jar.add(p.get("last_assistant_message"), project(p))
+
+
 def on_event(p):
-    global visited, shown
+    global visited
     event, sid = p.get("hook_event_name"), p.get("session_id", "?")
     with lock:
         if event == "UserPromptSubmit" and sid != "demo":
@@ -294,14 +356,7 @@ def on_event(p):
             if idle_seconds() is None:  # else the keyboard tells; a scheduled prompt is not you
                 away.user()
         project(p)  # remember the folder as early as possible
-        if question and question["session"] == sid and event in ("Stop", "PostToolUse", "PostToolUseFailure",
-                                                                 "UserPromptSubmit", "SessionEnd"):
-            send("X", question["id"])  # it was answered somewhere else
-            question["event"].set()
-        if shown and shown["session"] == sid and event in ("Stop", "PostToolUse", "PostToolUseFailure",
-                                                           "UserPromptSubmit", "SessionEnd"):
-            send("X", shown["id"])  # answered on the PC: take the card off the display
-            shown = None
+        answered_elsewhere(sid, event)
         stop = brake(p, event, sid)
         if stop:
             refresh()
@@ -315,36 +370,20 @@ def on_event(p):
             return
         if p.get("agent_id") and event == "Stop":
             return
-        if event == "SessionStart":
-            new = ("idle", "Hello!", os.path.basename(p.get("cwd", "")))
-        elif event == "UserPromptSubmit":
-            new = ("think", "Thinking", "")
-        elif event == "PreToolUse":
-            new = describe(p.get("tool_name", ""), p.get("tool_input"))
-            stats["tools"] += 1
-        elif event == "PostToolUse":
-            new = ("think", "Thinking", "")
-        elif event == "PostToolUseFailure":
-            new = ("oops", "Oops", p.get("tool_name", "") + " failed")
-        elif event == "Stop":
-            new = ("done", "Done!", "your turn")
-            stats["done"] += 1
-            save_stats()
-            if sid != "demo":
-                away.done(project(p))
-            jar.add(p.get("last_assistant_message"), project(p))
-        elif event == "Notification" and p.get("notification_type") in ("permission_prompt", "elicitation_dialog",
-                                                                      "agent_needs_input"):
-            new = ("ask", "Need you!", "look at the PC")
-        else:
+        new = status_for(event, p)
+        if not new:
             return
+        if event == "PreToolUse":
+            stats["tools"] += 1
+        elif event == "Stop":
+            finished(p, sid)
+        state, title, detail = new
         now = time.time()
         long_done = event == "Stop" and sid in own and now - own[sid]["since"] >= LONG_TASK
-        sessions[sid] = {"state": new[0], "title": new[1], "detail": new[2], "at": now}
+        sessions[sid] = {"state": state, "title": title, "detail": detail, "at": now}
         if not p.get("agent_id"):
             turn = event in ("SessionStart", "UserPromptSubmit", "Stop") or sid not in own
-            own[sid] = {"state": new[0], "title": new[1], "detail": new[2],
-                        "since": now if turn else own[sid]["since"]}
+            own[sid] = {"state": state, "title": title, "detail": detail, "since": now if turn else own[sid]["since"]}
         refresh()
         if long_done:
             send("E", "long")  # after the status, so that it replaces the ordinary "done" signal
@@ -383,7 +422,7 @@ def on_permission(p):
                 shown = q
             else:
                 send("X", q["id"])
-            refresh()
+            refresh(full=True)
         if answer not in ("allow", "deny"):
             return {}
         decision = {"behavior": answer}
@@ -396,11 +435,11 @@ def on_permission(p):
 
 def doing():
     """What this moment is, for the day's strip: "wait" (for you), "work" or None."""
-    current()  # ages the sessions: a finished one stops waiting for you after ten minutes
+    age_sessions()  # a finished one stops waiting for you after ten minutes
     real = [v for sid, v in sessions.items() if sid != "demo"]
     if (question and question["session"] != "demo") or any(v["state"] == "ask" for v in real):
         return "wait"
-    if any(v["state"] not in ("idle", "sleep", "done") for v in real):
+    if any(v["state"] not in QUIET for v in real):
         return "work"
     if any(v["state"] == "done" or v["title"] == "Ready" for v in real):
         return "wait"
@@ -412,72 +451,94 @@ def ribbon_loop():
     while True:
         time.sleep(2)
         now = time.time()
-        with lock:
-            ribbon.add(doing(), min(now - last, 5), now)  # a computer that slept did not work all that time
-            away.tick(idle_seconds(), usage.fields(clean)[0], now)
+        try:
+            with lock:
+                ribbon.add(doing(), min(now - last, 5), now)  # a computer that slept did not work all that time
+                away.tick(idle_seconds(), usage.fields(clean)[0], now)
+        except Exception:
+            pass  # one bad turn must not end the thread (there is nowhere to print it)
         last = now
+
+
+def handle_line(parts):
+    """A line from the screen. Called under the lock."""
+    global watching
+    if len(parts) == 3 and parts[0] == "D" and question and parts[1] == question["id"]:
+        question["answer"] = parts[2]
+        question["event"].set()
+        if parts[2] not in ("pc", "show"):  # "pc" is also what a timeout sends
+            away.user()
+    if parts == ["B"]:
+        away.user()
+        pull_brake()
+    if parts == ["W!"]:
+        away.dismiss()
+        send_recap()
+    if parts == ["J?"]:
+        for message in jar.messages(clean):
+            send("N", *message)
+    if len(parts) == 2 and parts[0] == "V":
+        watching = parts[1] == "monitor"
+
+
+def serial_step(s):
+    """One turn of serial_loop; `s` is what it remembers between turns."""
+    global link, watching
+    if not link:
+        port = open_dongle()
+        if not port:
+            time.sleep(2)
+            return
+        with lock:
+            link, watching = port, False
+            sent.clear()
+            s.known = {p.device for p in find_ports()}
+            send("PAGE?")
+            refresh(full=True)
+    try:
+        line = link.readline().decode("ascii", "replace").strip()
+    except (serial.SerialException, OSError, AttributeError):
+        drop()
+        return
+    parts = line.split("\t")
+    with lock:
+        handle_line(parts)
+    if len(parts) == 2 and parts[0] == "V":
+        s.sampled = 0.0  # a page change: fresh figures at once
+    # A cable plugged in while on Bluetooth takes over.
+    if isinstance(link, BleLink) and time.time() - s.looked > 5:
+        s.looked = time.time()
+        ports = {p.device for p in find_ports()}
+        if ports - s.known:
+            drop()
+        s.known = ports
+        if not link:
+            return
+    if time.time() - s.sampled >= 1:
+        s.sampled = time.time()
+        try:
+            send("M", *s.sampler.sample(watching))
+        except Exception:  # a sensor that fails costs this line only, not the link
+            pass
+    with lock:
+        if time.time() - s.last > 5:
+            s.last = time.time()
+            if not question:
+                refresh(full=True)
 
 
 def serial_loop():
     """Keep the port open, read button answers, refresh the screen."""
-    global link, watching
-    last = sampled = looked = 0.0
-    known = set()
-    sampler = Sampler()
+    s = SimpleNamespace(last=0.0, sampled=0.0, looked=0.0, known=set(), sampler=Sampler())
     while True:
-        if not link:
-            s = open_dongle()
-            if not s:
-                time.sleep(2)
-                continue
-            with lock:
-                link, watching = s, False
-                known = {p.device for p in find_ports()}
-                send("PAGE?")
-                refresh()
         try:
-            line = link.readline().decode("ascii", "replace").strip()
-        except (serial.SerialException, OSError, AttributeError):
-            drop()
-            continue
-        parts = line.split("\t")
-        with lock:
-            if len(parts) == 3 and parts[0] == "D" and question and parts[1] == question["id"]:
-                question["answer"] = parts[2]
-                question["event"].set()
-                if parts[2] not in ("pc", "show"):  # "pc" is also what a timeout sends
-                    away.user()
-            if parts == ["B"]:
-                away.user()
-                pull_brake()
-            if parts == ["W!"]:
-                away.dismiss()
-                send_recap()
-            if parts == ["J?"]:
-                for message in jar.messages(clean):
-                    send("N", *message)
-            if len(parts) == 2 and parts[0] == "V":
-                watching, sampled = parts[1] == "monitor", 0.0
-        # A cable plugged in while on Bluetooth takes over.
-        if isinstance(link, BleLink) and time.time() - looked > 5:
-            looked = time.time()
-            ports = {p.device for p in find_ports()}
-            if ports - known:
-                drop()
-            known = ports
-            if not link:
-                continue
-        if time.time() - sampled >= 1:
-            sampled = time.time()
+            serial_step(s)
+        except Exception:  # Bluetooth, psutil...: start over with a new link rather than freeze the screen for good
             try:
-                send("M", *sampler.sample(watching))
-            except OSError:
+                drop()
+            except Exception:
                 pass
-        with lock:
-            if time.time() - last > 5:
-                last = time.time()
-                if not question:
-                    refresh()
+            time.sleep(2)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -500,8 +561,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/statusline":
             with lock:
                 usage.update(payload)
-                send("U", *usage.fields(clean))
-                send("F", *usage.forecast_fields())
+                send("U", *usage.fields(clean), changed_only=True)
+                send("F", *usage.forecast_fields(), changed_only=True)
                 on_context(payload)
             reply = {}
         elif self.path == "/status":

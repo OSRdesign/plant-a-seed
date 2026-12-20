@@ -43,17 +43,6 @@ static uint32_t dateNumber(long z) {  // and back
 // How many days the garden has lived, over all its trees.
 static uint32_t grownDays(const Garden &g) { return g.planted ? g.trees * FULL_GROWN + g.days : 0; }
 
-// The garden as it was on its k-th day (1 to grownDays), and about when that was.
-static Garden pastGarden(const Garden &g, uint32_t k, uint32_t &date) {
-  Garden then = g;
-  then.trees = (k - 1) / FULL_GROWN;
-  then.days = (k - 1) % FULL_GROWN + 1;
-  uint32_t total = grownDays(g);
-  long first = dayNumber(g.planted), last = dayNumber(g.lastDay);
-  date = dateNumber(first + (total > 1 ? (long)((int64_t)(last - first) * (k - 1) / (total - 1)) : 0));
-  return then;
-}
-
 static bool parseGarden(const String &s, Garden &g) {
   unsigned long a, b, c, d;
   if (sscanf(s.c_str(), "%lu %lu %lu %lu", &a, &b, &c, &d) != 4 || !a) return false;

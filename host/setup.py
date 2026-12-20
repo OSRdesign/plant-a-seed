@@ -38,36 +38,31 @@ HOST = Path(__file__).resolve().parent
 ROOT = HOST.parent
 BASE = "http://127.0.0.1:47653"
 PACKAGES = {"serial": "pyserial", "psutil": "psutil", "PIL": "pillow", "esptool": "esptool", "bleak": "bleak"}
+# where each file goes in the flash: only the bootloader's place differs, 0x0 on the S3 and C6, 0x1000 on the first ESP32
+PARTS_S3 = (("0x0", "bootloader.bin"), ("0x8000", "partitions.bin"),
+            ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))
+PARTS_ESP32 = (("0x1000", "bootloader.bin"),) + PARTS_S3[1:]
 BOARDS = {
     "cyd": {"chip": "ESP32", "mb": 4, "baud": "460800", "folder": "release/cyd",
-            "parts": (("0x1000", "bootloader.bin"), ("0x8000", "partitions.bin"),
-                      ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
+            "parts": PARTS_ESP32},
     "touch28": {"chip": "ESP32-S3", "mb": 16, "baud": "460800", "folder": "release/touch28",
-                "parts": (("0x0", "bootloader.bin"), ("0x8000", "partitions.bin"),
-                          ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
+                "parts": PARTS_S3},
     "round128": {"chip": "ESP32-S3", "mb": 16, "baud": "460800", "folder": "release/round128",
-                 "parts": (("0x0", "bootloader.bin"), ("0x8000", "partitions.bin"),
-                           ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
+                 "parts": PARTS_S3},
     # an RP2040 is not an ESP32: it takes one file, copied onto the drive it shows in boot mode
     "rp2040-128": {"chip": "RP2040", "mb": 4, "folder": "release/rp2040-128", "uf2": "firmware.uf2"},
     "jc3248": {"chip": "ESP32-S3", "mb": 16, "baud": "460800", "folder": "release/jc3248",
-               "parts": (("0x0", "bootloader.bin"), ("0x8000", "partitions.bin"),
-                         ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
+               "parts": PARTS_S3},
     "c6lcd147": {"chip": "ESP32-C6", "mb": 4, "baud": "460800", "folder": "release/c6lcd147",
-                 "parts": (("0x0", "bootloader.bin"), ("0x8000", "partitions.bin"),
-                           ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
+                 "parts": PARTS_S3},
     "m5plus": {"chip": "ESP32", "mb": 4, "baud": "750000", "folder": "release/m5plus",  # its serial chip refuses 460800
-               "parts": (("0x1000", "bootloader.bin"), ("0x8000", "partitions.bin"),
-                         ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
+               "parts": PARTS_ESP32},
     "tdisplay": {"chip": "ESP32-S3", "mb": 16, "baud": "460800", "folder": "release/tdisplay",
-                 "parts": (("0x0", "bootloader.bin"), ("0x8000", "partitions.bin"),
-                           ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
+                 "parts": PARTS_S3},
     "dongle-lvgl": {"chip": "ESP32-S3", "mb": 16, "baud": "460800", "folder": "release/dongle-lvgl",
-                    "parts": (("0x0", "bootloader.bin"), ("0x8000", "partitions.bin"),
-                              ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
+                    "parts": PARTS_S3},
     "dongle": {"chip": "ESP32-S3", "mb": 16, "baud": "460800", "folder": "release",
-               "parts": (("0x0", "bootloader.bin"), ("0x8000", "partitions.bin"),
-                         ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
+               "parts": PARTS_S3},
 }
 
 
@@ -95,7 +90,6 @@ def stop_bridge():
 
 def start_bridge():
     if bridge_status() is None:
-        sys.path.insert(0, str(HOST))
         import hook
         hook.start_bridge()
     for _ in range(40):  # it may take a while to find the screen, longer over Bluetooth
@@ -129,7 +123,6 @@ def identify(port):
 
 
 def wireless_boards():
-    sys.path.insert(0, str(HOST))
     import blelink
     return [blelink.name_of(a) for a in blelink.load_boards()]
 
@@ -149,7 +142,6 @@ def cmd_check(_):
         data = json.loads(settings.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
-    sys.path.insert(0, str(HOST))
     import install
     installed = install.installed_in(data)
     hooks = json.dumps(data.get("hooks", {}))
@@ -371,7 +363,6 @@ def cmd_ble_pair(_):
 
 def cmd_ble_enroll(_):
     stop_bridge()
-    sys.path.insert(0, str(HOST))
     import blelink
     print("On the board: More, Bluetooth, Pair. Then add it in this computer's Bluetooth settings and type the code.")
     got = blelink.enroll(force=True)
@@ -386,7 +377,6 @@ def cmd_ble_reset(_):
 
 def cmd_saver(a):
     stop_bridge()
-    sys.path.insert(0, str(HOST))
     from device import open_usb
     value = {"all": -1, "zen": 100}.get(a.choice.lower())
     if value is None:
@@ -403,7 +393,6 @@ def cmd_saver(a):
 
 def cmd_ble_test(a):
     stop_bridge()
-    sys.path.insert(0, str(HOST))
     import blelink
     boards = list(blelink.load_boards())
     if a.board:
@@ -427,7 +416,6 @@ def cmd_ble_test(a):
 
 def cmd_ble_forget(a):
     stop_bridge()
-    sys.path.insert(0, str(HOST))
     import blelink
     gone = blelink.forget(a.board)
     print("Forgotten: " + ", ".join(gone) if gone else "No such board.")

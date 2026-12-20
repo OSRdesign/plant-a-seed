@@ -84,7 +84,6 @@ static const char *NAMES[] = {"sleep", "idle", "think", "type", "read", "search"
 static const int ANIM_COUNT = sizeof(NAMES) / sizeof(NAMES[0]);
 static String state = "sleep", title = "zzz", detail = "waiting for Claude";
 static int sessions = 0;
-static long cDone = 0, cTools = 0, cAllow = 0, cDeny = 0;
 static uint32_t stateSince = 0, quietSince = 0;
 // The pages in the order the buttons go through them. The saver and Bluetooth pages are only reached from "More".
 enum Page { PG_STATUS, PG_MONITOR, PG_STATS, PG_SAVER, PG_GARDEN, PG_BLUETOOTH, PG_MORE, PAGE_COUNT };
@@ -102,10 +101,7 @@ static struct {
   int sPct = -1, sSecs = -1, wPct = -1;
   String wWhen;
 } usage;
-static String fullAt;
 static long fullIn = -1;
-static String dayStrip;
-static int daySlot = -1, workMin = -1, waitMin = -1;
 static struct {
   uint32_t number = 0, seen = 0;
   int minutes = 0, tasks = 0, before = -1, now = -1;
@@ -136,12 +132,6 @@ static String ascii(const String &s) {  // the fonts hold plain ASCII
     else if ((uint8_t)c < 0x80 && (c >= ' ' || c == '\n')) out += c;
   }
   return out;
-}
-
-static String duration(long secs) {
-  if (secs < 0) return "--";
-  if (secs < 3600) return String(secs / 60) + " min";
-  return String(secs / 3600) + " h " + String(secs % 3600 / 60) + " min";
 }
 
 static String shortSpan(long secs) {  // 95 -> "1m", 8100 -> "2h15", 200000 -> "2d8h"
@@ -183,6 +173,24 @@ static void show(lv_obj_t *o, bool visible) {
   else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
 
+// lv_obj_set_style_* redraws even when nothing changes: these only touch what differs.
+static void setColourIf(lv_obj_t *o, lv_style_prop_t prop, lv_color_t c, lv_style_selector_t sel = 0) {
+  lv_style_value_t v;
+  if (lv_obj_get_local_style_prop(o, prop, &v, sel) == LV_STYLE_RES_FOUND && v.color.full == c.full) return;
+  v.color = c;
+  lv_obj_set_local_style_prop(o, prop, v, sel);
+}
+static void setNumIf(lv_obj_t *o, lv_style_prop_t prop, int32_t n, lv_style_selector_t sel = 0) {
+  lv_style_value_t v;
+  if (lv_obj_get_local_style_prop(o, prop, &v, sel) == LV_STYLE_RES_FOUND && v.num == n) return;
+  v.num = n;
+  lv_obj_set_local_style_prop(o, prop, v, sel);
+}
+static void alignIf(lv_obj_t *o, lv_align_t a, lv_coord_t x, lv_coord_t y) {
+  if (lv_obj_get_style_align(o, 0) == a && lv_obj_get_style_x(o, 0) == x && lv_obj_get_style_y(o, 0) == y) return;
+  lv_obj_align(o, a, x, y);
+}
+
 static lv_obj_t *bar(lv_obj_t *parent, int x, int y, int w, int h, lv_color_t colour) {
   lv_obj_t *b = lv_bar_create(parent);
   lv_obj_set_pos(b, x, y);
@@ -196,41 +204,6 @@ static lv_obj_t *bar(lv_obj_t *parent, int x, int y, int w, int h, lv_color_t co
   lv_obj_set_style_anim_time(b, 400, 0);
   lv_bar_set_range(b, 0, 100);
   return b;
-}
-
-static void arcExec(void *o, int32_t v) { lv_arc_set_value((lv_obj_t *)o, v); }
-
-static lv_obj_t *ring(lv_obj_t *parent, int x, int y, int d, lv_color_t colour, lv_obj_t **label) {
-  lv_obj_t *a = lv_arc_create(parent);
-  lv_obj_set_pos(a, x, y);
-  lv_obj_set_size(a, d, d);
-  lv_arc_set_rotation(a, 135);
-  lv_arc_set_bg_angles(a, 0, 270);
-  lv_arc_set_range(a, 0, 100);
-  lv_obj_remove_style(a, NULL, LV_PART_KNOB);
-  lv_obj_clear_flag(a, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_style_arc_width(a, 5, LV_PART_MAIN);
-  lv_obj_set_style_arc_width(a, 5, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_color(a, C_TRACK, LV_PART_MAIN);
-  lv_obj_set_style_arc_color(a, colour, LV_PART_INDICATOR);
-  *label = text(a, 0, 0, &lv_font_montserrat_10, C_TEXT, "--");
-  lv_obj_center(*label);
-  return a;
-}
-
-static void setRing(lv_obj_t *a, int value, lv_color_t colour) {
-  value = constrain(value, 0, 100);
-  if (lv_arc_get_value(a) != value) {
-    lv_anim_t an;
-    lv_anim_init(&an);
-    lv_anim_set_var(&an, a);
-    lv_anim_set_exec_cb(&an, arcExec);
-    lv_anim_set_values(&an, lv_arc_get_value(a), value);
-    lv_anim_set_time(&an, 450);
-    lv_anim_set_path_cb(&an, lv_anim_path_ease_out);
-    lv_anim_start(&an);
-  }
-  lv_obj_set_style_arc_color(a, colour, LV_PART_INDICATOR);
 }
 
 static void slide(lv_obj_t *o, int from, int to, bool hideAtEnd) {
@@ -650,22 +623,29 @@ static bool recapDue() { return recap.number && recap.number != recap.seen && lv
 
 static void updateStatus() {
   lv_color_t accent = stateColour(state);
-  lv_obj_set_style_bg_color(glow, accent, 0);
-  lv_obj_set_style_text_color(titleLabel, accent, 0);
-  lv_obj_set_style_bg_color(activity, accent, 0);
-  {  // the biggest type the title fits in
-    const lv_font_t *sizes[] = {&lv_font_montserrat_32, &lv_font_montserrat_28, &lv_font_montserrat_24, &lv_font_montserrat_20};
-    const lv_font_t *pick = sizes[3];
-    String t = ascii(title);
-    for (const lv_font_t *f : sizes) {
-      lv_point_t sz;
-      lv_txt_get_size(&sz, t.c_str(), f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-      if (sz.x <= lv_obj_get_width(titleLabel)) {
-        pick = f;
-        break;
+  setColourIf(glow, LV_STYLE_BG_COLOR, accent);
+  setColourIf(titleLabel, LV_STYLE_TEXT_COLOR, accent);
+  setColourIf(activity, LV_STYLE_BG_COLOR, accent);
+  {  // the biggest type the title fits in, measured again only when the title or its room changes
+    static String measured;
+    static lv_coord_t room = -1;
+    lv_coord_t width = lv_obj_get_width(titleLabel);
+    if (width != room || title != measured) {
+      room = width;
+      measured = title;
+      const lv_font_t *sizes[] = {&lv_font_montserrat_32, &lv_font_montserrat_28, &lv_font_montserrat_24, &lv_font_montserrat_20};
+      const lv_font_t *pick = sizes[3];
+      String t = ascii(title);
+      for (const lv_font_t *f : sizes) {
+        lv_point_t sz;
+        lv_txt_get_size(&sz, t.c_str(), f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (sz.x <= width) {
+          pick = f;
+          break;
+        }
       }
+      if (lv_obj_get_style_text_font(titleLabel, 0) != pick) lv_obj_set_style_text_font(titleLabel, pick, 0);
     }
-    if (lv_obj_get_style_text_font(titleLabel, 0) != pick) lv_obj_set_style_text_font(titleLabel, pick, 0);
   }
   put(titleLabel, ascii(title));
   put(detailLabel, ascii(detail));
@@ -676,7 +656,7 @@ static void updateStatus() {
   put(timeLabel, state == "sleep" ? String("") : String(t));
   for (int i = 0; i < 6; i++) {
     show(dots[i], i < sessions);
-    lv_obj_set_style_bg_color(dots[i], accent, 0);
+    setColourIf(dots[i], LV_STYLE_BG_COLOR, accent);
   }
   int lines = (lv_obj_get_height(detailLabel) + LINE - 1) / LINE;  // scroll long text a line at a time
   if (lines > DETAIL_LINES) {
@@ -701,7 +681,7 @@ static void updateStatus() {
     long sec = rowInfo[r].secs + since;
     if (!quiet(rowInfo[r].state) && rowInfo[r].state != "done") snprintf(t, sizeof(t), "%ld:%02ld", sec / 60, sec % 60);
     put(rowTime[r], t);
-    lv_obj_align(rowTime[r], LV_ALIGN_TOP_RIGHT, -7, 4);
+    alignIf(rowTime[r], LV_ALIGN_TOP_RIGHT, -7, 4);
   }
   int idx = 1;
   for (int i = 0; i < ANIM_COUNT; i++)
@@ -744,12 +724,17 @@ static void updateMonitor() {
       value = load >= 0 ? String(load) : String("--");
       unit = load >= 0 ? "%" : "";
     }
+    static bool placed[4];
+    bool moved = !placed[i] || strcmp(lv_label_get_text(monValue[i]), value.c_str()) || strcmp(lv_label_get_text(monUnit[i]), unit.c_str());
     put(monValue[i], value);
     put(monUnit[i], unit);
-    lv_obj_update_layout(monValue[i]);  // the unit sits right after the number, on its baseline
-    lv_obj_align_to(monUnit[i], monValue[i], LV_ALIGN_OUT_RIGHT_BOTTOM, BIG ? 4 : 2, BIG ? -8 : -5);
-    lv_obj_set_style_text_color(monValue[i], c, 0);
-    lv_obj_set_style_bg_color(monBar[i], c, LV_PART_INDICATOR);
+    if (moved) {  // the unit sits right after the number, on its baseline
+      placed[i] = true;
+      lv_obj_update_layout(monValue[i]);
+      lv_obj_align_to(monUnit[i], monValue[i], LV_ALIGN_OUT_RIGHT_BOTTOM, BIG ? 4 : 2, BIG ? -8 : -5);
+    }
+    setColourIf(monValue[i], LV_STYLE_TEXT_COLOR, c);
+    setColourIf(monBar[i], LV_STYLE_BG_COLOR, c, LV_PART_INDICATOR);
     lv_bar_set_value(monBar[i], used, LV_ANIM_ON);
   }
 }
@@ -758,10 +743,10 @@ static void updateStats() {
   int pct[2] = {usage.sPct, usage.wPct};
   for (int i = 0; i < 2; i++) {
     lv_color_t c = pct[i] >= 90 ? C_RED : pct[i] >= 75 ? C_YELLOW : C_BLUE;
-    lv_obj_set_style_bg_color(useBar[i], c, LV_PART_INDICATOR);
+    setColourIf(useBar[i], LV_STYLE_BG_COLOR, c, LV_PART_INDICATOR);
     lv_bar_set_value(useBar[i], max(pct[i], 0), LV_ANIM_ON);
     put(usePct[i], pct[i] < 0 ? String("--") : String(pct[i]) + "%");
-    lv_obj_set_style_text_color(usePct[i], pct[i] >= 90 ? C_RED : pct[i] >= 75 ? C_YELLOW : C_TEXT, 0);
+    setColourIf(usePct[i], LV_STYLE_TEXT_COLOR, pct[i] >= 90 ? C_RED : pct[i] >= 75 ? C_YELLOW : C_TEXT);
     String d;
     if (pct[i] < 0) d = "no data yet";
     else if (i == 0) d = usage.sSecs > 0 ? "resets in " + shortSpan(usage.sSecs) : "";
@@ -775,7 +760,7 @@ static void updateBluetooth() {
   bleChanged = false;
   bool pairing = pairingOpen();
   put(btState, bleSecure ? "Connected" : passkey ? "Pairing code" : pairing ? "Pairing..." : "Not connected");
-  lv_obj_set_style_text_color(btState, bleSecure ? C_GREEN : passkey ? C_YELLOW : C_TEXT, 0);
+  setColourIf(btState, LV_STYLE_TEXT_COLOR, bleSecure ? C_GREEN : passkey ? C_YELLOW : C_TEXT);
   put(btCount, "Paired computers: " + String(NimBLEDevice::getNumBonds()));
   char code[8] = "";
   if (passkey) snprintf(code, sizeof(code), "%06lu", (unsigned long)passkey);
@@ -879,15 +864,15 @@ static String saverName() {
 static void updateMore() {
   static int shown = -1;
   for (int i = 0; i < MORE_ROWS; i++) {
-    lv_obj_set_style_border_opa(moreCard[i], i == moreSel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-    lv_obj_set_style_bg_color(moreCard[i], i == moreSel ? C_TRACK : C_CARD, 0);
+    setNumIf(moreCard[i], LV_STYLE_BORDER_OPA, i == moreSel ? LV_OPA_COVER : LV_OPA_TRANSP);
+    setColourIf(moreCard[i], LV_STYLE_BG_COLOR, i == moreSel ? C_TRACK : C_CARD);
   }
   put(moreSub[R_SAVER], saverName());
   put(moreSub[R_BLUETOOTH], bleSecure ? String("Connected") : pairingOpen() ? String("Pairing...") : "Paired: " + String(NimBLEDevice::getNumBonds()));
   put(moreSub[R_BRIGHT], portrait ? "" : "Screen backlight");
   for (int k = 0; k < 3; k++) {
-    lv_obj_set_style_bg_color(moreSeg[k], k == brightness ? C_CLAY : C_TRACK, 0);
-    lv_obj_set_style_text_color(moreSegLabel[k], k == brightness ? lv_color_black() : C_TEXT, 0);
+    setColourIf(moreSeg[k], LV_STYLE_BG_COLOR, k == brightness ? C_CLAY : C_TRACK);
+    setColourIf(moreSegLabel[k], LV_STYLE_TEXT_COLOR, k == brightness ? lv_color_black() : C_TEXT);
   }
   put(moreSub[R_LIGHT], portrait ? "Follows Claude" : "The LED follows Claude");
   if (lightOn) lv_obj_add_state(moreSwitch, LV_STATE_CHECKED);
@@ -971,8 +956,8 @@ static void moreActivate() {
 // The Bluetooth page: three buttons along the bottom.
 static void updateBtButtons() {
   for (int i = 0; i < 3; i++) {
-    lv_obj_set_style_bg_color(btBtn[i], i == btSel ? C_CLAY : C_TRACK, 0);
-    lv_obj_set_style_text_color(btBtnLabel[i], i == btSel ? lv_color_black() : C_TEXT, 0);
+    setColourIf(btBtn[i], LV_STYLE_BG_COLOR, i == btSel ? C_CLAY : C_TRACK);
+    setColourIf(btBtnLabel[i], LV_STYLE_TEXT_COLOR, i == btSel ? lv_color_black() : C_TEXT);
   }
 }
 
@@ -1140,6 +1125,93 @@ static void dumpCanvas() {
   }
 }
 
+// M: the computer's figures
+static void onMonitor(const String &line) {
+  String m[10];
+  if (split(line, m, 10) == 10) {
+    pc.ramFree = m[1].toInt();
+    pc.ramTotal = m[2].toInt();
+    pc.diskFree = m[3].toInt();
+    pc.diskTotal = m[4].toInt();
+    pc.cpu = m[5].toInt();
+    pc.gpu = m[6].toInt();
+    pc.temp = m[7].toInt();
+    pc.down = m[8].toInt();
+    pc.up = m[9].toInt();
+    pc.at = millis();
+  }
+}
+
+// sessions and subagents: depth, state, name, activity, seconds (split by 0x1F)
+static void onRows(const String *p, int n) {
+  rowCount = 0;
+  rowsAt = millis();
+  for (int i = 1; i < n && rowCount < MAX_ROWS; i++) {
+    String part[5];
+    int start = 0, k = 0;
+    for (; k < 4; k++) {
+      int sep = p[i].indexOf('\x1f', start);
+      if (sep < 0) break;
+      part[k] = p[i].substring(start, sep);
+      start = sep + 1;
+    }
+    if (k < 4) continue;
+    part[4] = p[i].substring(start);
+    int r = rowCount++, indent = part[0] == "1" ? 12 : 0;
+    int full = portrait ? W - 6 : W - 158, rw = full - indent;
+    lv_obj_set_x(rowBox[r], (portrait ? 3 : 156) + indent);
+    lv_obj_set_width(rowBox[r], rw);
+    setColourIf(rowDot[r], LV_STYLE_BG_COLOR, stateColour(part[1]));
+    lv_obj_set_width(rowName[r], rw - 28 - 44 - indent);
+    lv_obj_set_height(rowName[r], 19);  // a fixed height, or the dots mode wraps instead
+    lv_label_set_long_mode(rowName[r], LV_LABEL_LONG_DOT);
+    lv_obj_set_width(rowWhat[r], rw - 28 - indent);
+    lv_obj_set_height(rowWhat[r], 16);
+    put(rowName[r], ascii(part[2]));
+    put(rowWhat[r], ascii(part[3]));
+    rowInfo[r].state = part[1];
+    rowInfo[r].secs = part[4].toInt();
+  }
+}
+
+// who is here: the answer to "?"
+static void onHello(bool wireless) {
+  int count = 0;  // no animation files on this board
+  lv_mem_monitor_t pool;
+  lv_mem_monitor(&pool);
+  char hello[160];
+  snprintf(hello, sizeof(hello), "HELLO companion 1 %d %d up=%lus reset=%d board=%s ui=lvgl heap=%u pool=%u", sdOk, count,
+           (unsigned long)(millis() / 1000), (int)esp_reset_reason(), BOARD, (unsigned)ESP.getFreeHeap(), (unsigned)pool.free_size);
+  if (wireless) bleSend(hello);
+  else Serial.println(hello);
+}
+
+// S: what Claude is doing
+static void onStatus(const String *p) {
+  if (p[1] != state || p[2] != title || p[3] != detail) stateSince = millis();
+  // Whatever you are looking at stays, unless Claude needs you.
+  if (p[1] != state && (page == PG_STATS || (p[1] == "ask" && page != PG_STATUS))) setPage(PG_STATUS);
+  if (!quiet(state) && quiet(p[1])) quietSince = millis();
+  if (!quiet(p[1])) saverShowing = false;
+  state = p[1];
+  title = p[2];
+  detail = p[3];
+  sessions = p[4].toInt();
+}
+
+// W: what happened while you were away
+static void onRecap(const String *p, int n) {
+  recap.number = strtoul(p[1].c_str(), NULL, 10);
+  if (n >= 8) {
+    recap.minutes = p[2].toInt();
+    recap.tasks = p[3].toInt();
+    recap.projects = p[4];
+    recap.waiting = p[5];
+    recap.before = p[6].toInt();
+    recap.now = p[7].toInt();
+  }
+}
+
 static void handleLine(const String &line, bool wireless) {
   String p[12];
   int n = split(line, p, 12);
@@ -1153,92 +1225,22 @@ static void handleLine(const String &line, bool wireless) {
     bool ok = bleSetKey(p[1]);
     Serial.printf("KEY\t%s\t%s\n", ok ? "ok" : "bad", NimBLEDevice::getAddress().toString().c_str());
   } else if (p[0] == "?") {
-    int count = 0;  // no animation files on this board
-    lv_mem_monitor_t pool;
-    lv_mem_monitor(&pool);
-    char hello[160];
-    snprintf(hello, sizeof(hello), "HELLO companion 1 %d %d up=%lus reset=%d board=%s ui=lvgl heap=%u pool=%u", sdOk, count,
-             (unsigned long)(millis() / 1000), (int)esp_reset_reason(), BOARD, (unsigned)ESP.getFreeHeap(), (unsigned)pool.free_size);
-    if (wireless) bleSend(hello);
-    else Serial.println(hello);
+    onHello(wireless);
   } else if (p[0] == "S" && n >= 5) {
-    if (p[1] != state || p[2] != title || p[3] != detail) stateSince = millis();
-    // Whatever you are looking at stays, unless Claude needs you.
-    if (p[1] != state && (page == PG_STATS || (p[1] == "ask" && page != PG_STATUS))) setPage(PG_STATUS);
-    if (!quiet(state) && quiet(p[1])) quietSince = millis();
-    if (!quiet(p[1])) saverShowing = false;
-    state = p[1];
-    title = p[2];
-    detail = p[3];
-    sessions = p[4].toInt();
+    onStatus(p);
   } else if (p[0] == "M") {
-    String m[10];
-    if (split(line, m, 10) == 10) {
-      pc.ramFree = m[1].toInt();
-      pc.ramTotal = m[2].toInt();
-      pc.diskFree = m[3].toInt();
-      pc.diskTotal = m[4].toInt();
-      pc.cpu = m[5].toInt();
-      pc.gpu = m[6].toInt();
-      pc.temp = m[7].toInt();
-      pc.down = m[8].toInt();
-      pc.up = m[9].toInt();
-      pc.at = millis();
-    }
+    onMonitor(line);
   } else if (p[0] == "U" && n >= 12) {
     usage.sPct = p[1].toInt();
     usage.sSecs = p[2].toInt();
     usage.wPct = p[3].toInt();
     usage.wWhen = p[4];
-  } else if (p[0] == "A") {  // sessions and subagents: depth, state, name, activity, seconds (split by 0x1F)
-    rowCount = 0;
-    rowsAt = millis();
-    for (int i = 1; i < n && rowCount < MAX_ROWS; i++) {
-      String part[5];
-      int start = 0, k = 0;
-      for (; k < 4; k++) {
-        int sep = p[i].indexOf('\x1f', start);
-        if (sep < 0) break;
-        part[k] = p[i].substring(start, sep);
-        start = sep + 1;
-      }
-      if (k < 4) continue;
-      part[4] = p[i].substring(start);
-      int r = rowCount++, indent = part[0] == "1" ? 12 : 0;
-      int full = portrait ? W - 6 : W - 158, rw = full - indent;
-      lv_obj_set_x(rowBox[r], (portrait ? 3 : 156) + indent);
-      lv_obj_set_width(rowBox[r], rw);
-      lv_obj_set_style_bg_color(rowDot[r], stateColour(part[1]), 0);
-      lv_obj_set_width(rowName[r], rw - 28 - 44 - indent);
-      lv_obj_set_height(rowName[r], 19);  // a fixed height, or the dots mode wraps instead
-      lv_label_set_long_mode(rowName[r], LV_LABEL_LONG_DOT);
-      lv_obj_set_width(rowWhat[r], rw - 28 - indent);
-      lv_obj_set_height(rowWhat[r], 16);
-      put(rowName[r], ascii(part[2]));
-      put(rowWhat[r], ascii(part[3]));
-      rowInfo[r].state = part[1];
-      rowInfo[r].secs = part[4].toInt();
-    }
+  } else if (p[0] == "A") {
+    onRows(p, n);
   } else if (p[0] == "F" && n >= 3) {
-    fullAt = p[1];
     fullIn = p[2].toInt();
-  } else if (p[0] == "R" && n >= 5) {
-    workMin = p[1].toInt();
-    waitMin = p[2].toInt();
-    if (p[3] != dayStrip || p[4].toInt() != daySlot) {
-      dayStrip = p[3];
-      daySlot = p[4].toInt();
-    }
   } else if (p[0] == "W" && n >= 2) {
-    recap.number = strtoul(p[1].c_str(), NULL, 10);
-    if (n >= 8) {
-      recap.minutes = p[2].toInt();
-      recap.tasks = p[3].toInt();
-      recap.projects = p[4];
-      recap.waiting = p[5];
-      recap.before = p[6].toInt();
-      recap.now = p[7].toInt();
-    }
+    onRecap(p, n);
   } else if (p[0] == "G" && n >= 4) {
     gardenDate(p[1].toInt(), p[2].toInt(), p[3] == "1");
   } else if (p[0] == "PEEK" && n >= 6) {  // a pretend garden: saves nothing
@@ -1259,11 +1261,6 @@ static void handleLine(const String &line, bool wireless) {
       moreSel = constrain((int)p[2].toInt(), 0, MORE_ROWS - 1);
       updateMore();
     }
-  } else if (p[0] == "T" && n >= 5) {
-    cDone = p[1].toInt();
-    cTools = p[2].toInt();
-    cAllow = p[3].toInt();
-    cDeny = p[4].toInt();
   } else if (p[0] == "P" && n >= 6) {
     askQuestion(p[1], p[2], p[3]);
   } else if (p[0] == "X" && n >= 2) {
@@ -1440,7 +1437,7 @@ void loop() {
     lastUi = now;
     if (q.active) {
       uint32_t elapsed = now - q.start;
-      lv_obj_set_style_bg_color(lv_obj_get_child(ask, 0), (now / 300) % 2 ? C_YELLOW : lv_color_hex(0xE0B020), 0);
+      setColourIf(lv_obj_get_child(ask, 0), LV_STYLE_BG_COLOR, (now / 300) % 2 ? C_YELLOW : lv_color_hex(0xE0B020));
       lv_obj_t *clip = lv_obj_get_parent(askText);
       int lines = (lv_obj_get_height(askText) + LINE - 1) / LINE;
       if (lines > ASK_LINES) lv_obj_scroll_to_y(clip, min<int>(lines - ASK_LINES, elapsed / 1500 % (lines - ASK_LINES + 1)) * LINE, LV_ANIM_ON);

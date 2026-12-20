@@ -43,7 +43,7 @@ static uint32_t touchedAt = 0, needsSince = 0;
 static String state = "sleep", title = "zzz", detail = "waiting for Claude";
 static int sessions = 0;
 static long cDone = 0, cTools = 0, cAllow = 0, cDeny = 0;
-static uint32_t stateSince = 0, quietSince = 0, pcAt = 0, heardAt = 0;
+static uint32_t quietSince = 0, pcAt = 0, heardAt = 0;
 
 static struct {
   int sPct = -1, wPct = -1, ctx = -1;
@@ -90,6 +90,20 @@ static lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h, lv_color_t co
   lv_obj_set_style_radius(o, radius, 0);
   lv_obj_clear_flag(o, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
   return o;
+}
+
+// lv_obj_set_style_* redraws even when nothing changes: these only touch what differs.
+static void setColourIf(lv_obj_t *o, lv_style_prop_t prop, lv_color_t c, lv_style_selector_t sel = 0) {
+  lv_style_value_t v;
+  if (lv_obj_get_local_style_prop(o, prop, &v, sel) == LV_STYLE_RES_FOUND && v.color.full == c.full) return;
+  v.color = c;
+  lv_obj_set_local_style_prop(o, prop, v, sel);
+}
+static void setNumIf(lv_obj_t *o, lv_style_prop_t prop, int32_t n, lv_style_selector_t sel = 0) {
+  lv_style_value_t v;
+  if (lv_obj_get_local_style_prop(o, prop, &v, sel) == LV_STYLE_RES_FOUND && v.num == n) return;
+  v.num = n;
+  lv_obj_set_local_style_prop(o, prop, v, sel);
 }
 
 static lv_obj_t *circle(lv_obj_t *parent, int cx, int cy, int r, lv_color_t colour) {
@@ -296,17 +310,7 @@ static void drawCritter(const String &as) {
   lv_obj_invalidate(critter);
 }
 
-static void updateStatus() {
-  uint32_t now = millis();
-  int list[MAX_ROWS], n = heardAt ? sessionRows(list) : 0;
-  int busy = 0, agents = 0, needy = -1;
-  for (int i = 0; i < n; i++) {
-    if (working(rows[list[i]].state)) busy++;
-    if (needy < 0 && rows[list[i]].state == "ask") needy = i;
-  }
-  for (int i = 0; i < rowCount; i++)
-    if (rows[i].depth && working(rows[i].state)) agents++;
-
+static void placeLittles(const int *list, int n) {
   // The little ones, their agents beside them.
   int shown = min(n, LITTLES), dots = 0;
   for (int i = 0; i < LITTLES; i++) {
@@ -324,14 +328,14 @@ static void updateStatus() {
       place(little[i].body, x, y, rad);
       for (int e = 0; e < 2; e++) lv_obj_set_pos(little[i].eye[e], x - 5 + e * 8, y - 4);
     }
-    lv_obj_set_style_bg_color(little[i].body, stateColour(r.state), 0);
-    lv_obj_set_style_border_color(little[i].body, i == picked ? C_TEXT : C_BG, 0);
+    setColourIf(little[i].body, LV_STYLE_BG_COLOR, stateColour(r.state));
+    setColourIf(little[i].body, LV_STYLE_BORDER_COLOR, i == picked ? C_TEXT : C_BG);
     int k = 0;
     for (int a = list[i] + 1; a < rowCount && rows[a].depth && k < 2 && dots < DOTS; a++, k++, dots++) {
       int ax, ay;
       onRim(SLOT[i] + (k ? -19 : 19), 101, ax, ay);
       lv_obj_set_pos(agentDot[dots], ax - 5, ay - 5);
-      lv_obj_set_style_bg_color(agentDot[dots], stateColour(rows[a].state), 0);
+      setColourIf(agentDot[dots], LV_STYLE_BG_COLOR, stateColour(rows[a].state));
       show(agentDot[dots], true);
     }
   }
@@ -341,6 +345,9 @@ static void updateStatus() {
     put(moreCount, "+" + String(n - LITTLES));
     lv_obj_set_pos(moreCount, 45, 192);
   }
+}
+
+static void updateOrbit(int needy, uint32_t now) {
   // The one that needs you glows, and the ring turns yellow with it.
   bool asking = heardAt && (needy >= 0 || state == "ask");
   show(halo, needy >= 0 && needy < LITTLES);
@@ -349,12 +356,14 @@ static void updateStatus() {
     onRim(SLOT[needy], 96, x, y);
     place(halo, x, y, 22 + (now / 400 % 2) * 3);
   }
-  lv_obj_set_style_border_color(orbit, !heardAt ? lv_color_hex(0x5A282C) : asking ? lv_color_hex(now / 500 % 2 ? 0xFFD640 : 0x786428) : state == "done" ? lv_color_hex(0x28643C) : C_TRACK, 0);
-  lv_obj_set_style_border_width(orbit, asking ? 4 : 2, 0);
+  setColourIf(orbit, LV_STYLE_BORDER_COLOR, !heardAt ? lv_color_hex(0x5A282C) : asking ? lv_color_hex(now / 500 % 2 ? 0xFFD640 : 0x786428) : state == "done" ? lv_color_hex(0x28643C) : C_TRACK);
+  setNumIf(orbit, LV_STYLE_BORDER_WIDTH, asking ? 4 : 2);
+}
 
-  // The words.
-  String head, sub, as = state;
-  lv_color_t ink = stateColour(state);
+// The headline and the line under it, their colour, and the pose the mascot takes with them.
+static void statusWords(const int *list, int n, int busy, int agents, int needy, String &head, String &sub, String &as,
+                        lv_color_t &ink) {
+  int shown = min(n, LITTLES);
   if (picked >= 0 && picked < shown) {
     Row &r = rows[list[picked]];
     head = r.name;
@@ -380,26 +389,50 @@ static void updateStatus() {
     d.replace('\x1f', ' ');
     sub = state == "sleep" ? String("no session") : n == 1 && working(rows[list[0]].state) ? rows[list[0]].name + "  " + clockText(list[0]) : d;
   }
-  put(stTitle, head);
-  put(stSub, sub);
-  lv_obj_set_style_text_color(stTitle, ink, 0);
+}
 
-  drawCritter(as);
+static void updateBatteryLabel() {
   bool bats = bat.pct >= 0;
   show(batLabel, bats);
   if (bats) {
     put(batLabel, String(LV_SYMBOL_CHARGE) + " " + String(bat.pct) + "%");
-    lv_obj_set_style_text_color(batLabel, batPlugged() ? C_YELLOW : bat.pct < 20 ? C_RED : C_MUTED, 0);
+    setColourIf(batLabel, LV_STYLE_TEXT_COLOR, batPlugged() ? C_YELLOW : bat.pct < 20 ? C_RED : C_MUTED);
   }
+}
+
+static void updateStatus() {
+  uint32_t now = millis();
+  int list[MAX_ROWS], n = heardAt ? sessionRows(list) : 0;
+  int busy = 0, agents = 0, needy = -1;
+  for (int i = 0; i < n; i++) {
+    if (working(rows[list[i]].state)) busy++;
+    if (needy < 0 && rows[list[i]].state == "ask") needy = i;
+  }
+  for (int i = 0; i < rowCount; i++)
+    if (rows[i].depth && working(rows[i].state)) agents++;
+
+  placeLittles(list, n);
+  updateOrbit(needy, now);
+
+  // The words.
+  String head, sub, as = state;
+  lv_color_t ink = stateColour(state);
+  statusWords(list, n, busy, agents, needy, head, sub, as, ink);
+  put(stTitle, head);
+  put(stSub, sub);
+  setColourIf(stTitle, LV_STYLE_TEXT_COLOR, ink);
+
+  drawCritter(as);
+  updateBatteryLabel();
 }
 
 // ---------------------------------------------------------------- the PC and usage pages
 
-static lv_obj_t *monWait, *monBody, *arcRam, *arcDisk, *ramValue, *diskValue, *cpuLabel, *gpuLabel;
+static lv_obj_t *monBody, *arcRam, *arcDisk, *ramValue, *diskValue, *cpuLabel, *gpuLabel;
 static lv_obj_t *arcS, *arcW, *sPct, *sReset, *wPct, *wReset, *ctxLabel;
 
 static void buildMonitor(lv_obj_t *v) {
-  monWait = line(v, 112, 200, &lv_font_montserrat_14, C_MUTED, "No data from the computer");
+  line(v, 112, 200, &lv_font_montserrat_14, C_MUTED, "No data from the computer");
   monBody = box(v, 0, 0, W, H, C_BG, 0);
   arcRam = arcGauge(monBody, 6, 110, 250, 12, C_GREEN, true);
   arcDisk = arcGauge(monBody, 6, 290, 70, 12, C_BLUE, false);
@@ -1044,7 +1077,6 @@ static void paintGarden(const Garden &g, uint32_t date, int hour, uint32_t hold)
 }
 
 static uint32_t replayAt = 0;
-static Garden preview;
 static const Garden *replayOf = &garden;
 static uint32_t gardenHold = 0;
 
@@ -1350,6 +1382,70 @@ static void tell(const String &line) {
   bleSend(line);
 }
 
+static void onHello(bool wireless) {
+  lv_mem_monitor_t pool;
+  lv_mem_monitor(&pool);
+  char hello[160];
+  snprintf(hello, sizeof(hello), "HELLO companion 1 0 %d up=%lus reset=%d board=" BOARD_ID " screen=gc9a01 touch=%d imu=%d heap=%u ui=%u",
+           SCENE_COUNT, (unsigned long)(millis() / 1000), (int)esp_reset_reason(), touchSeen, imu != 0,
+           (unsigned)ESP.getFreeHeap(), (unsigned)pool.free_size);
+  if (wireless) bleSend(hello);
+  else Serial.println(hello);
+}
+
+static void onJarLine(const String *p) {
+  static uint32_t askedAt = 0;
+  uint32_t newest = strtoul(p[2].c_str(), NULL, 10);
+  if (!p[1].toInt()) {
+    jarCount = jarHave = jarNewest = 0;
+    markJar();
+    if (reading) openJar(false);
+  } else if (newest != jarHave && (!askedAt || millis() - askedAt > 4000)) {
+    askedAt = millis() | 1;
+    tell("J?");
+  }
+}
+
+static void onNoteLine(const String *p) {
+  int i = p[1].toInt(), count = constrain(p[2].toInt(), 0, MAX_NOTES);
+  if (i < 0 || i >= count) return;
+  notes[i].label = p[4];
+  notes[i].text = p[5];
+  if (i == count - 1) {
+    jarCount = count;
+    jarHave = jarNewest = strtoul(p[3].c_str(), NULL, 10);
+    markJar();
+    directDirty = true;
+  }
+}
+
+// a pretend garden: saves nothing
+static void onPeek(const String *p) {
+  Garden pretend;
+  pretend.planted = p[1].toInt() ? 1 : 0;
+  pretend.days = p[1].toInt();
+  pretend.trees = p[5].toInt();
+  shooting = true;
+  Serial.printf("SHOT %d %d\n", W, VIEW_H);
+  paintGarden(pretend, 20270000 + p[2].toInt() * 100 + p[3].toInt(), p[4].toInt(), 0);
+  shooting = false;
+  directDirty = true;
+  Serial.println("END");
+}
+
+static void onBatSim(const String *p) {
+  bat.simulated = p[1].toInt() > 0;
+  if (bat.simulated) {
+    bat.mv = p[1].toInt();
+    bat.pct = batPercent(bat.mv);
+    bat.usb = p[2].toInt();
+    bat.charger = false;
+  } else {
+    bat.sampled = 0;
+    bat.pct = -1;
+  }
+}
+
 static void handleLine(const String &text, bool wireless) {
   String p[12];
   int n = split(text, p, 12);
@@ -1367,16 +1463,8 @@ static void handleLine(const String &text, bool wireless) {
     bool ok = bleSetKey(p[1]);
     Serial.printf("KEY\t%s\t%s\n", ok ? "ok" : "bad", NimBLEDevice::getAddress().toString().c_str());
   } else if (p[0] == "?") {
-    lv_mem_monitor_t pool;
-    lv_mem_monitor(&pool);
-    char hello[160];
-    snprintf(hello, sizeof(hello), "HELLO companion 1 0 %d up=%lus reset=%d board=" BOARD_ID " screen=gc9a01 touch=%d imu=%d heap=%u ui=%u",
-             SCENE_COUNT, (unsigned long)(millis() / 1000), (int)esp_reset_reason(), touchSeen, imu != 0,
-             (unsigned)ESP.getFreeHeap(), (unsigned)pool.free_size);
-    if (wireless) bleSend(hello);
-    else Serial.println(hello);
+    onHello(wireless);
   } else if (p[0] == "S" && n >= 5) {
-    if (p[1] != state || p[2] != title || p[3] != detail) stateSince = millis();
     if (p[1] != state && p[1] == "ask" && page != PG_STATUS) setPage(PG_STATUS);  // whatever you look at stays, unless Claude needs you
     if (p[1] != state) quietSince = millis();
     state = p[1];
@@ -1401,27 +1489,9 @@ static void handleLine(const String &text, bool wireless) {
     usage.ctx = p[7].toInt();
     usage.at = millis();
   } else if (p[0] == "J" && n >= 3) {
-    static uint32_t askedAt = 0;
-    uint32_t newest = strtoul(p[2].c_str(), NULL, 10);
-    if (!p[1].toInt()) {
-      jarCount = jarHave = jarNewest = 0;
-      markJar();
-      if (reading) openJar(false);
-    } else if (newest != jarHave && (!askedAt || millis() - askedAt > 4000)) {
-      askedAt = millis() | 1;
-      tell("J?");
-    }
+    onJarLine(p);
   } else if (p[0] == "N" && n >= 6) {
-    int i = p[1].toInt(), count = constrain(p[2].toInt(), 0, MAX_NOTES);
-    if (i < 0 || i >= count) return;
-    notes[i].label = p[4];
-    notes[i].text = p[5];
-    if (i == count - 1) {
-      jarCount = count;
-      jarHave = jarNewest = strtoul(p[3].c_str(), NULL, 10);
-      markJar();
-      directDirty = true;
-    }
+    onNoteLine(p);
   } else if (p[0] == "W" && n >= 2) {
     recap.number = strtoul(p[1].c_str(), NULL, 10);
     if (n >= 8) {
@@ -1431,17 +1501,8 @@ static void handleLine(const String &text, bool wireless) {
     }
   } else if (p[0] == "G" && n >= 4) {
     gardenDate(p[1].toInt(), p[2].toInt(), p[3] == "1");
-  } else if (p[0] == "PEEK" && n >= 6) {  // a pretend garden: saves nothing
-    Garden pretend;
-    pretend.planted = p[1].toInt() ? 1 : 0;
-    pretend.days = p[1].toInt();
-    pretend.trees = p[5].toInt();
-    shooting = true;
-    Serial.printf("SHOT %d %d\n", W, VIEW_H);
-    paintGarden(pretend, 20270000 + p[2].toInt() * 100 + p[3].toInt(), p[4].toInt(), 0);
-    shooting = false;
-    directDirty = true;
-    Serial.println("END");
+  } else if (p[0] == "PEEK" && n >= 6) {
+    onPeek(p);
   } else if (p[0] == "SCENE" && n >= 3) {  // a scene at a given tenth of a second
     shooting = true;
     Serial.printf("SHOT %d %d\n", W, VIEW_H);
@@ -1465,16 +1526,7 @@ static void handleLine(const String &text, bool wireless) {
   } else if (p[0] == "BAT?") {
     Serial.printf("BAT %d mV %d%% usb=%d charger=%d sim=%d\n", bat.mv, bat.pct, bat.usb, bat.charger, bat.simulated);
   } else if (p[0] == "BATSIM" && n >= 3) {
-    bat.simulated = p[1].toInt() > 0;
-    if (bat.simulated) {
-      bat.mv = p[1].toInt();
-      bat.pct = batPercent(bat.mv);
-      bat.usb = p[2].toInt();
-      bat.charger = false;
-    } else {
-      bat.sampled = 0;
-      bat.pct = -1;
-    }
+    onBatSim(p);
   } else if (p[0] == "ECO" && n >= 3) {
     batSaver = p[1].toInt();
     ECO_AFTER = p[2].toInt() * 1000UL;
@@ -1594,22 +1646,9 @@ void setup() {
     prefs.putChar("faceup", faceSign);
   }
   if (!faceSign) faceSign = 1;
-  stateSince = millis();
 }
 
-void loop() {
-  handleSerial();
-  handleBle();
-  handleMotion();
-  handlePower();
-  static uint32_t lastTouch = 0, lastFrame = 0, lastDirect = 0, lastLight = 0;
-  uint32_t now = millis();
-  if (now - lastTouch >= 10) {
-    lastTouch = now;
-    pollTouch();
-  }
-  now = millis();
-  if (q.active && now - q.start >= q.timeout) answer("pc");
+static void checkLink(uint32_t now) {
   // The computer speaks every few seconds: silence means the screen is on its own.
   if (heardAt && (int32_t)(now - heardAt) > 15000) {  // heardAt may be a millisecond ahead of now
     heardAt = 0;
@@ -1618,28 +1657,29 @@ void loop() {
     detail = "No computer connected";
     sessions = rowCount = 0;
     closeCard();
-    stateSince = quietSince = now;
+    quietSince = now;
   }
-  if (passkey) closeRecap();
-  if (zen.sand && saverChoice != ZEN && !(choosing() && sceneNow == ZEN)) zenFree();
+}
+
+static void raisePairingScreen() {
   if (passkey && page != PG_BLE) {  // a pairing code must be seen
     uint32_t open = pairingUntil;
     setPage(PG_BLE);
     pairingUntil = open;
   }
-  if (flashUntil && now >= flashUntil) {
-    flashUntil = 0;
-    directDirty = true;
-    show(flashBox, false);
-  }
+}
 
+static void updateIdleScenes(uint32_t now) {
   bool idleScenes = page == PG_STATUS && !covered() && heardAt && quiet(state) && now - quietSince > SAVER_AFTER;
   if (idleScenes != saverShowing) {
     saverShowing = idleScenes;
     directDirty = true;
     show(views[PG_STATUS], page == PG_STATUS && !idleScenes);
   }
+}
 
+static void refreshPage(uint32_t now) {
+  static uint32_t lastFrame = 0;
   if (now - lastFrame >= 50) {
     lastFrame = now;
     if (q.active) {
@@ -1654,6 +1694,10 @@ void loop() {
     if (page == PG_MONITOR) show(monBody, pcAt && now - pcAt < 5000);
     if (page == PG_BLE) updateBle();
   }
+}
+
+static void updateBrightness(uint32_t now) {
+  static uint32_t lastLight = 0;
   if (now - lastLight >= 20) {
     lastLight = now;
     if (state != "ask") needsSince = 0;
@@ -1666,8 +1710,10 @@ void loop() {
     int want = faceDown || ecoSleep ? 0 : night && !awake ? SCREEN_LEVEL[level] / 4 : SCREEN_LEVEL[level];
     if (want != screen) lcd.setBrightness(screen = want);
   }
-  lv_timer_handler();
+}
 
+static void paintDirect(uint32_t now) {
+  static uint32_t lastDirect = 0;
   if (!ecoSleep && !faceDown && painted() && now - lastDirect >= 60) {
     lastDirect = now;
     bool redraw = directDirty;
@@ -1676,5 +1722,37 @@ void loop() {
     if (page == PG_GARDEN) paintNow();
     else paintSaver();
   }
+}
+
+void loop() {
+  handleSerial();
+  handleBle();
+  handleMotion();
+  handlePower();
+  static uint32_t lastTouch = 0;
+  uint32_t now = millis();
+  if (now - lastTouch >= 10) {
+    lastTouch = now;
+    pollTouch();
+  }
+  now = millis();
+  if (q.active && now - q.start >= q.timeout) answer("pc");
+  checkLink(now);
+  if (passkey) closeRecap();
+  if (zen.sand && saverChoice != ZEN && !(choosing() && sceneNow == ZEN)) zenFree();
+  raisePairingScreen();
+  if (flashUntil && now >= flashUntil) {
+    flashUntil = 0;
+    directDirty = true;
+    show(flashBox, false);
+  }
+
+  updateIdleScenes(now);
+
+  refreshPage(now);
+  updateBrightness(now);
+  lv_timer_handler();
+
+  paintDirect(now);
   delay(ecoSleep || faceDown ? 40 : 2);
 }
