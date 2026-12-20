@@ -294,8 +294,8 @@ backup from here: Waveshare's demo can be downloaded again from the wiki.
 - **Battery:** its voltage can only be read while USB is unplugged, so no percentage shows on the cable.
 - **Power off** darkens the screen until you touch it; the chip keeps running.
 
-Tried on one board: the screens (by screenshot), reading the motion sensor and the connection to the computer. Touch,
-face down, turning the screen and the battery are little tried or not tried. Flash by hand: `python host/setup.py flash --board rp2040-128` (with `--port COMx` if it
+Tried on one board: the screens, the connection to the computer, taps, swipes, the drag around the rim, face down and
+the battery. Turning the screen is little tried. Flash by hand: `python host/setup.py flash --board rp2040-128` (with `--port COMx` if it
 already runs Plant a seed). To rebuild: `pio run -d firmware-rp2040`, then copy `firmware.uf2` from
 `firmware-rp2040/.pio/build/rp2040_128/` to `release/rp2040-128/`.
 
