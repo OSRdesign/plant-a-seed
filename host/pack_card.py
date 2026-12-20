@@ -24,6 +24,11 @@ FOLDERS = {"host": "*.py", "sprites": "*.py", "tools": "*.py", "release": "*.bin
            "firmware-rp2040/src": "*.*", "firmware-rp2040/assets": "*.*",
            "release/m5plus": "*.bin", "firmware-m5": "*.[icp][nsy]*", "firmware-m5/include": "*.h",
            "firmware-m5/src": "*.*", "firmware-m5/assets": "*.*",
+           "firmware-cyd/assets": "*.*",
+           "release/dongle-lvgl": "*.bin", "firmware-lvgl": "*.[icp][nsy]*", "firmware-lvgl/include": "*.h",
+           "firmware-lvgl/src": "*.*",
+           "release/tdisplay": "*.bin", "firmware-tdisplay": "*.[icp][nsy]*", "firmware-tdisplay/include": "*.h",
+           "firmware-tdisplay/src": "*.*", "firmware-tdisplay/assets": "*.*",
            ".claude/skills/plant-setup": "*.md"}
 
 
