@@ -18,6 +18,8 @@ FOLDERS = {"host": "*.py", "sprites": "*.py", "tools": "*.py", "release": "*.bin
            "firmware-jc3248/assets": "*.*", "firmware-jc3248/test-bringup": "*.cpp",
            "release/c6lcd147": "*.bin", "firmware-c6": "*.[icp][nsy]*", "firmware-c6/include": "*.h",
            "firmware-c6/src": "*.*", "firmware-c6/assets": "*.*",
+           "release/round128": "*.bin", "firmware-round": "*.[icp][nsy]*", "firmware-round/include": "*.h",
+           "firmware-round/src": "*.*", "firmware-round/assets": "*.*",
            "release/m5plus": "*.bin", "firmware-m5": "*.[icp][nsy]*", "firmware-m5/include": "*.h",
            "firmware-m5/src": "*.*", "firmware-m5/assets": "*.*",
            ".claude/skills/plant-setup": "*.md"}

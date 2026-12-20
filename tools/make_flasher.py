@@ -11,7 +11,8 @@ sys.path.insert(0, str(ROOT / "host"))
 from setup import BOARDS  # noqa: E402
 
 # the boards offered on the page; "dongle" (the first firmware) is left to the command line
-NAMES = {"cyd": "CYD ESP32-2432S028", "touch28": "Waveshare ESP32-S3-Touch-LCD-2.8", "jc3248": "Guition JC3248W535",
+NAMES = {"cyd": "CYD ESP32-2432S028", "touch28": "Waveshare ESP32-S3-Touch-LCD-2.8",
+         "round128": "Waveshare ESP32-S3-Touch-LCD-1.28", "jc3248": "Guition JC3248W535",
          "c6lcd147": "Waveshare ESP32-C6-LCD-1.47", "m5plus": "M5StickC Plus 1.1", "tdisplay": "LilyGO T-Display S3",
          "dongle-lvgl": "ESP32-S3 USB dongle, 160x80"}
 

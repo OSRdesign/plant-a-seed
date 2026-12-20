@@ -4,7 +4,7 @@
     packages                       install the Python packages
     identify --port P              ask the chip what it is (restarts the board, writes nothing)
     backup   --port P              save the whole flash to backup/ and verify it
-    flash    --port P --board B    write the ready-made firmware (B: cyd, touch28, jc3248, c6lcd147, m5plus, dongle, dongle-lvgl or tdisplay). Replaces what is there
+    flash    --port P --board B    write the ready-made firmware (B: cyd, touch28, round128, jc3248, c6lcd147, m5plus, dongle, dongle-lvgl or tdisplay). Replaces what is there
     restore  --port P --file F     put a backup back
     hello    --port P              is the companion answering?
     content                        dongle only: draw the animations, copy them and the project to its SD card
@@ -44,6 +44,9 @@ BOARDS = {
     "touch28": {"chip": "ESP32-S3", "mb": 16, "baud": "460800", "folder": "release/touch28",
                 "parts": (("0x0", "bootloader.bin"), ("0x8000", "partitions.bin"),
                           ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
+    "round128": {"chip": "ESP32-S3", "mb": 16, "baud": "460800", "folder": "release/round128",
+                 "parts": (("0x0", "bootloader.bin"), ("0x8000", "partitions.bin"),
+                           ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
     "jc3248": {"chip": "ESP32-S3", "mb": 16, "baud": "460800", "folder": "release/jc3248",
                "parts": (("0x0", "bootloader.bin"), ("0x8000", "partitions.bin"),
                          ("0xe000", "boot_app0.bin"), ("0x10000", "firmware.bin"))},
@@ -133,7 +136,7 @@ def cmd_check(_):
     boards = []
     if "pyserial" not in missing:
         from serial.tools import list_ports
-        kinds = {(0x303A, 0x1001): "ESP32-S3 or C6 USB (dongle and others)", (0x1A86, 0x7523): "CH340 serial: likely a CYD",
+        kinds = {(0x303A, 0x1001): "ESP32-S3 or C6 USB (dongle and others)", (0x1A86, 0x55D3): "CH343 serial: likely the round Waveshare 1.28", (0x1A86, 0x7523): "CH340 serial: likely a CYD",
                  (0x0403, 0x6001): "FTDI serial: likely an M5StickC Plus", (0x1A86, 0x55D4): "CH9102 serial: likely an M5StickC Plus"}
         boards = [{"port": p.device, "looks_like": kinds.get((p.vid, p.pid), "other"), "name": p.description}
                   for p in list_ports.comports() if p.vid]

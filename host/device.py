@@ -9,7 +9,8 @@ from blelink import open_ble
 DONGLE = (0x303A, 0x1001)  # ESP32-S3 built-in USB serial
 CYD = (0x1A86, 0x7523)     # CH340 serial chip (also on many other boards: the greeting decides)
 M5 = ((0x0403, 0x6001), (0x1A86, 0x55D4))  # M5StickC Plus: FTDI, or CH9102 on later ones
-SERIAL_CHIPS = (CYD,) + M5  # serial chips that restart their board when DTR and RTS move
+ROUND = (0x1A86, 0x55D3)  # Waveshare ESP32-S3-Touch-LCD-1.28: a CH343 serial chip
+SERIAL_CHIPS = (CYD, ROUND) + M5  # serial chips that restart their board when DTR and RTS move
 
 
 def find_ports():

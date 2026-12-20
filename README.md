@@ -3,7 +3,7 @@
 [![Latest release](https://img.shields.io/github/v/release/OSRdesign/plant-a-seed?color=d97757)](https://github.com/OSRdesign/plant-a-seed/releases/latest)
 [![Stars](https://img.shields.io/github/stars/OSRdesign/plant-a-seed?color=d97757)](https://github.com/OSRdesign/plant-a-seed/stargazers)
 [![For Claude Code](https://img.shields.io/badge/for-Claude%20Code-d97757)](https://claude.com/claude-code)
-[![Boards](https://img.shields.io/badge/boards-7-3fa650)](#set-it-up-with-claude)
+[![Boards](https://img.shields.io/badge/boards-8-3fa650)](#set-it-up-with-claude)
 [![ESP32](https://img.shields.io/badge/ESP32-%7C%20S3%20%7C%20C6-555555)](https://www.espressif.com/en/products/socs)
 [![PlatformIO](https://img.shields.io/badge/built%20with-PlatformIO-f5822a)](https://platformio.org)
 [![License](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-blue)](LICENSE)
@@ -12,6 +12,7 @@ A tiny USB dongle that keeps you company while you work with [Claude Code](https
 and holds a tree that grows with the days you spend there. [Where it comes from](SEED.md).
 
 It also runs on the **[CYD touch screen](#on-a-cyd-esp32-2432s028)**, the **[Waveshare 2.8" touch board](#on-a-waveshare-esp32-s3-touch-lcd-28)**,
+the **[round Waveshare 1.28" touch board](#on-a-waveshare-esp32-s3-touch-lcd-128-round)**,
 the **[Guition 3.5" touch board](#on-a-guition-jc3248w535)**,
 the **[Waveshare ESP32-C6 1.47" board](#on-a-waveshare-esp32-c6-lcd-147)**,
 the **[M5StickC Plus 1.1](#on-an-m5stickc-plus-11)** and the **[LilyGO T-Display S3](#on-a-lilygo-t-display-s3)**, with or without a cable. The dongle has two firmwares:
@@ -237,6 +238,40 @@ Tried on one V1 board (CST328 touch chip): screen and touch work. Running on the
 automatic turning and the upright layouts are new and little tried. The V2 chip (CST3530) is detected too but has not been tried. Flash by hand:
 `python host/setup.py flash --board touch28 --port COMx`. To rebuild: `pio run -d firmware-waveshare`, then copy
 `bootloader.bin`, `partitions.bin` and `firmware.bin` from `firmware-waveshare/.pio/build/touch28/` to `release/touch28/`.
+
+## On a Waveshare ESP32-S3-Touch-LCD-1.28 (round)
+
+The [ESP32-S3-Touch-LCD-1.28](https://docs.waveshare.com/ESP32-S3-Touch-LCD-1.28) is a 1.28" round 240x240 touch
+screen with a motion sensor and a battery connector. It has its own firmware (`firmware-round/`, pins in `src/board.h`)
+and its own interface: **every session is a little mascot circling the big one**, its agents beside it. The one that
+needs you grows, glows and goes to the top.
+
+    python plant.py --board round128
+
+![Round board screens](docs/round128.png)
+
+*Screenshots from the board, with made-up data.*
+
+| Do this | You get |
+|---|---|
+| Tap a little mascot, or drag along the rim and let go | That session |
+| Hold the big mascot | Today: tasks finished, sessions, plan usage |
+| Swipe left or right | PC, usage, garden, settings |
+
+- **Approve on the screen** (optional): **Deny**, or **Hold to allow**.
+- **The screensaver** comes by itself, only while Claude is idle. Pick a scene under **Settings > Screensaver**.
+- **Motion:** face down, the screen goes off; pick it up and it wakes. **Turn screen** in Settings turns the picture a
+  quarter at a time (it does not turn by itself).
+- **Battery:** the percent is estimated from the voltage. **Eco mode** and a low battery warning; **Power off** (tap
+  twice), and the BOOT button turns it on.
+- **Bluetooth:** Settings > Bluetooth > **Start Pairing**, then add the board in the computer's Bluetooth settings and type
+  the code.
+- **The garden** lives in the chip's own flash. There is no card slot.
+
+Tried on one board: touch, approving from the screen and running on the battery. Turning the screen, face down, power
+off and Bluetooth are little tried or not tried. Flash by hand: `python host/setup.py flash --board round128 --port COMx`.
+To rebuild: `pio run -d firmware-round`, then copy `bootloader.bin`, `partitions.bin` and `firmware.bin` from
+`firmware-round/.pio/build/round128/` to `release/round128/`.
 
 ## On a Guition JC3248W535
 

@@ -2,12 +2,12 @@
 
     python plant.py              do everything, asking before each change
     python plant.py --no-flash   the board already runs this firmware
-    python plant.py --board cyd  skip the question: cyd, touch28, jc3248, c6lcd147, m5plus, dongle or tdisplay (LilyGO T-Display S3)
+    python plant.py --board cyd  skip the question: cyd, touch28, round128, jc3248, c6lcd147, m5plus, dongle or tdisplay (LilyGO T-Display S3)
     python plant.py --classic    dongle: flash the first firmware (no LVGL, no Bluetooth, button answers permissions)
 
 Dongle (ESP32-S3, LVGL firmware with Bluetooth, display only: you answer on the computer): install the Python packages, flash the firmware, draw the
 animations, copy them and this whole project to the SD card, connect Claude Code.
-CYD (ESP32-2432S028), touch28 (Waveshare ESP32-S3-Touch-LCD-2.8) and jc3248 (Guition JC3248W535): install the packages, back up and flash the
+CYD (ESP32-2432S028), touch28 (Waveshare ESP32-S3-Touch-LCD-2.8), round128 (Waveshare ESP32-S3-Touch-LCD-1.28, round) and jc3248 (Guition JC3248W535): install the packages, back up and flash the
 firmware, connect Claude Code with its status line. Bluetooth: pair on the board, or `python host/setup.py ble-key`.
 c6lcd147 (Waveshare ESP32-C6-LCD-1.47) and m5plus (M5StickC Plus 1.1), display only: the same steps, without the question about
 the buttons.
@@ -74,7 +74,7 @@ def pick_cyd_port():
     for p in found:
         print(f"  {p.device}: {p.description}")
     if len(found) != 1:
-        sys.exit(f"Expected one serial board (the CYD), found {len(found)}. Plug in only the CYD and retry.")
+        sys.exit(f"Expected one serial board, found {len(found)}. Plug in only the one you are setting up and retry.")
     return found[0].device
 
 
@@ -111,13 +111,13 @@ def pick_touch28_port():
 
 
 def touch_setup(board, no_flash):
-    """The boards with a touch screen: the CYD, the Waveshare ESP32-S3-Touch-LCD-2.8 and the Guition JC3248W535."""
+    """The boards with a touch screen: the CYD, the two Waveshare touch boards and the Guition JC3248W535."""
     needs_key = True
     setup = ROOT / "host" / "setup.py"
     if not no_flash:
-        print(f"\nPlug the { {'cyd': 'CYD', 'touch28': 'Waveshare board', 'jc3248': 'Guition board'}[board]} in with its USB cable (no button needed).")
+        print(f"\nPlug the { {'cyd': 'CYD', 'touch28': 'Waveshare board', 'round128': 'round Waveshare board', 'jc3248': 'Guition board'}[board]} in with its USB cable (no button needed).")
         input("Then press Enter...")
-        port = pick_cyd_port() if board == "cyd" else pick_touch28_port()
+        port = pick_cyd_port() if board in ("cyd", "round128") else pick_touch28_port()  # those two use a serial chip
         stop_bridge()
         if ask(f"Back up the whole flash of {port} first (about 2 minutes, recommended)?"):
             run(setup, "backup", "--port", port)
@@ -182,10 +182,10 @@ def main():
         run("-m", "pip", "install", "-r", ROOT / "requirements.txt")
     stop_bridge()
     board = sys.argv[sys.argv.index("--board") + 1] if "--board" in sys.argv else None
-    while board not in ("cyd", "touch28", "jc3248", "c6lcd147", "m5plus", "dongle", "tdisplay"):
-        board = input("Which board? cyd (ESP32-2432S028, 2.8\" touch), touch28 (Waveshare ESP32-S3-Touch-LCD-2.8), "
+    while board not in ("cyd", "touch28", "round128", "jc3248", "c6lcd147", "m5plus", "dongle", "tdisplay"):
+        board = input("Which board? cyd (ESP32-2432S028, 2.8\" touch), touch28 (Waveshare ESP32-S3-Touch-LCD-2.8), round128 (Waveshare ESP32-S3-Touch-LCD-1.28, round), "
                       "jc3248 (Guition JC3248W535, 3.5\" touch), c6lcd147 (Waveshare ESP32-C6-LCD-1.47), m5plus (M5StickC Plus 1.1), dongle (ESP32-S3, 0.96\" screen) or tdisplay (LilyGO T-Display S3) ").strip().lower()
-    if board in ("cyd", "touch28", "jc3248"):
+    if board in ("cyd", "touch28", "round128", "jc3248"):
         return touch_setup(board, "--no-flash" in sys.argv)
     if board == "c6lcd147":
         return c6_setup("--no-flash" in sys.argv)
