@@ -21,6 +21,8 @@ the first one (`firmware/`) and a newer one built on LVGL, with Bluetooth ([see 
 
 <p align="center"><img src="docs/wish.gif" alt="The gardener plants a seed and stays through the seasons"></p>
 
+![The round boards: who is working, who needs you, what is left](docs/round.png)
+
 ## Set it up with Claude
 
 **No tools at hand?** [Flash your board from the browser](https://osrdesign.github.io/plant-a-seed/flash/) (Chrome or Edge), then
@@ -296,6 +298,8 @@ Tried on one board: the screens (by screenshot), reading the motion sensor and t
 face down, turning the screen and the battery are little tried or not tried. Flash by hand: `python host/setup.py flash --board rp2040-128` (with `--port COMx` if it
 already runs Plant a seed). To rebuild: `pio run -d firmware-rp2040`, then copy `firmware.uf2` from
 `firmware-rp2040/.pio/build/rp2040_128/` to `release/rp2040-128/`.
+
+![Screensavers on the round boards](docs/round.gif)
 
 ## On a Guition JC3248W535
 
