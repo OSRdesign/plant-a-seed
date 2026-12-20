@@ -4,7 +4,7 @@
     packages                       install the Python packages
     identify --port P              ask the chip what it is (restarts the board, writes nothing)
     backup   --port P              save the whole flash to backup/ and verify it
-    flash    --port P --board B    write the ready-made firmware (B: cyd, touch28, round128, rp2040-128, jc3248, c6lcd147, m5plus, dongle, dongle-lvgl or tdisplay). Replaces what is there
+    flash    --port P --board B    write the ready-made firmware (B: cyd, touch28, round128, rp2040-128, jc3248, c6lcd147, m5plus, atoms3, dongle, dongle-lvgl or tdisplay). Replaces what is there
     restore  --port P --file F     put a backup back
     hello    --port P              is the companion answering?
     content                        dongle only: draw the animations, copy them and the project to its SD card
@@ -57,6 +57,8 @@ BOARDS = {
                  "parts": PARTS_S3},
     "m5plus": {"chip": "ESP32", "mb": 4, "baud": "750000", "folder": "release/m5plus",  # its serial chip refuses 460800
                "parts": PARTS_ESP32},
+    "atoms3": {"chip": "ESP32-S3", "mb": 8, "baud": "460800", "folder": "release/atoms3",
+               "parts": PARTS_S3},
     "tdisplay": {"chip": "ESP32-S3", "mb": 16, "baud": "460800", "folder": "release/tdisplay",
                  "parts": PARTS_S3},
     "dongle-lvgl": {"chip": "ESP32-S3", "mb": 16, "baud": "460800", "folder": "release/dongle-lvgl",

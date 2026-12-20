@@ -3,7 +3,7 @@
 [![Latest release](https://img.shields.io/github/v/release/OSRdesign/plant-a-seed?color=d97757)](https://github.com/OSRdesign/plant-a-seed/releases/latest)
 [![Stars](https://img.shields.io/github/stars/OSRdesign/plant-a-seed?color=d97757)](https://github.com/OSRdesign/plant-a-seed/stargazers)
 [![For Claude Code](https://img.shields.io/badge/for-Claude%20Code-d97757)](https://claude.com/claude-code)
-[![Boards](https://img.shields.io/badge/boards-9-3fa650)](#set-it-up-with-claude)
+[![Boards](https://img.shields.io/badge/boards-10-3fa650)](#set-it-up-with-claude)
 [![ESP32](https://img.shields.io/badge/ESP32-%7C%20S3%20%7C%20C6%20%2B%20RP2040-555555)](https://www.espressif.com/en/products/socs)
 [![PlatformIO](https://img.shields.io/badge/built%20with-PlatformIO-f5822a)](https://platformio.org)
 [![License](https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-blue)](LICENSE)
@@ -16,7 +16,7 @@ the **[round Waveshare 1.28" touch board](#on-a-waveshare-esp32-s3-touch-lcd-128
 the **[round Waveshare RP2040 1.28" board](#on-a-waveshare-rp2040-touch-lcd-128-round)** (cable only),
 the **[Guition 3.5" touch board](#on-a-guition-jc3248w535)**,
 the **[Waveshare ESP32-C6 1.47" board](#on-a-waveshare-esp32-c6-lcd-147)**,
-the **[M5StickC Plus 1.1](#on-an-m5stickc-plus-11)** and the **[LilyGO T-Display S3](#on-a-lilygo-t-display-s3)**, with or without a cable. The dongle has two firmwares:
+the **[M5StickC Plus 1.1](#on-an-m5stickc-plus-11)**, the **[M5Stack AtomS3](#on-an-m5stack-atoms3)** and the **[LilyGO T-Display S3](#on-a-lilygo-t-display-s3)**, with or without a cable. The dongle has two firmwares:
 the first one (`firmware/`) and a newer one built on LVGL, with Bluetooth ([see below](#dongle-with-lvgl-and-bluetooth)).
 
 <p align="center"><img src="docs/wish.gif" alt="The gardener plants a seed and stays through the seasons"></p>
@@ -387,6 +387,37 @@ backup and flash steps work on it (the backup takes about seven minutes). To go 
 backup or use M5Burner. Flash by hand: `python host/setup.py flash --board m5plus --port COMx`. To rebuild:
 `pio run -d firmware-m5`, then copy `bootloader.bin`, `partitions.bin` and `firmware.bin` from
 `firmware-m5/.pio/build/m5plus/` to `release/m5plus/`.
+
+## On an M5Stack AtomS3
+
+M5Stack's little cube: ESP32-S3, a 0.85" 128x128 square screen, one button (the screen itself), a motion sensor, 8 MB of
+flash and no battery. It has its own firmware (`firmware-atoms3/`) and its own layout for a very small square.
+
+    python plant.py --board atoms3
+
+![M5Stack AtomS3 screens](docs/atoms3.png)
+
+*Screenshots from the board, with made-up data.*
+
+- **The first screen** is the mascot inside a ring that follows the square of the screen: the ring is your session
+  limit, and the dots under the mascot are your sessions. Then, one click at a time: the **list of sessions** (with their
+  agents), **usage**, the **computer**, the **garden** and **More**.
+- **One button.** Click = next page, double click = previous page, hold = act (plant a seed, choose a setting). A hold on
+  the first screen while Claude works **stops it** at its next step.
+- **It answers permissions.** When Claude asks, a click is **Deny** and a hold is **Allow** (a bar fills while you hold).
+  A question too long to read on this screen is answered on the computer.
+- **Motion:** shake it to wake it, put it face down and it sleeps.
+- **More:** screensaver (the scenes and the zen garden, only while Claude is idle), Bluetooth, brightness, turn screen
+  (four ways up).
+- **Bluetooth:** More > Bluetooth, hold on **Pair**, then add the board in the computer's Bluetooth settings.
+- **The garden** lives in the chip's own flash.
+
+To flash it the first time (it runs M5Stack's firmware), hold its side reset button until the green light comes on, then
+let go: the board is then in download mode. Tried on one board: screen, button, motion sensor, answers and screensavers
+(by screenshot and by hand); Bluetooth has not been tried. There is no backup step: to go back to M5Stack's firmware use
+M5Burner. Flash by hand: `python host/setup.py flash --board atoms3 --port COMx`. To rebuild: `pio run -d firmware-atoms3`,
+then copy `bootloader.bin`, `partitions.bin`, `boot_app0.bin` and `firmware.bin` from `firmware-atoms3/.pio/build/atoms3/`
+to `release/atoms3/`.
 
 ## On a LilyGO T-Display S3
 

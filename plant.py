@@ -2,7 +2,7 @@
 
     python plant.py              do everything, asking before each change
     python plant.py --no-flash   the board already runs this firmware
-    python plant.py --board cyd  skip the question: cyd, touch28, round128, rp2040-128, jc3248, c6lcd147, m5plus, dongle or tdisplay (LilyGO T-Display S3)
+    python plant.py --board cyd  skip the question: cyd, touch28, round128, rp2040-128, jc3248, c6lcd147, m5plus, atoms3, dongle or tdisplay (LilyGO T-Display S3)
     python plant.py --classic    dongle: flash the first firmware (no LVGL, no Bluetooth, button answers permissions)
 
 Dongle (ESP32-S3, LVGL firmware with Bluetooth, display only: you answer on the computer): install the Python packages, flash the firmware, draw the
@@ -123,6 +123,9 @@ SETUPS = {
     # one button, display only, nothing to upload
     "c6lcd147": ("Waveshare C6 board", "usb", "about 1 minute", False,
                  READY + "\nFor Bluetooth: on the board, More > Bluetooth, hold on Pair, then add it in the computer's settings."),
+    # one button (the screen), it answers permissions: click Deny, hold Allow. Nothing to upload
+    "atoms3": ("M5Stack AtomS3", "usb", "about 2 minutes", True,
+               READY + "\nFor Bluetooth: on the board, More > Bluetooth, hold on Pair, then add it in the computer's settings."),
     # two buttons, display only, nothing to upload
     "m5plus": ("M5StickC Plus", "serial", "a few minutes", False,
                READY + "\nFor Bluetooth: on the stick, More > Bluetooth > Pair, then add it in the computer's settings."),
@@ -181,9 +184,9 @@ def main():
         run("-m", "pip", "install", "-r", ROOT / "requirements.txt")
     stop_bridge()
     board = sys.argv[sys.argv.index("--board") + 1] if "--board" in sys.argv else None
-    while board not in ("cyd", "touch28", "round128", "rp2040-128", "jc3248", "c6lcd147", "m5plus", "dongle", "tdisplay"):
+    while board not in ("cyd", "touch28", "round128", "rp2040-128", "jc3248", "c6lcd147", "m5plus", "atoms3", "dongle", "tdisplay"):
         board = input("Which board? cyd (ESP32-2432S028, 2.8\" touch), touch28 (Waveshare ESP32-S3-Touch-LCD-2.8), round128 (Waveshare ESP32-S3-Touch-LCD-1.28, round), rp2040-128 (Waveshare RP2040-Touch-LCD-1.28, round), "
-                      "jc3248 (Guition JC3248W535, 3.5\" touch), c6lcd147 (Waveshare ESP32-C6-LCD-1.47), m5plus (M5StickC Plus 1.1), dongle (ESP32-S3, 0.96\" screen) or tdisplay (LilyGO T-Display S3) ").strip().lower()
+                      "jc3248 (Guition JC3248W535, 3.5\" touch), c6lcd147 (Waveshare ESP32-C6-LCD-1.47), m5plus (M5StickC Plus 1.1), atoms3 (M5Stack AtomS3, 0.85\" square screen), dongle (ESP32-S3, 0.96\" screen) or tdisplay (LilyGO T-Display S3) ").strip().lower()
     if board in SETUPS:
         return board_setup(board, "--no-flash" in sys.argv)
     tdisplay = board == "tdisplay"

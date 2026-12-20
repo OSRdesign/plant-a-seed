@@ -22,6 +22,8 @@ FOLDERS = {"host": "*.py", "sprites": "*.py", "tools": "*.py", "release": "*.bin
            "firmware-round/src": "*.*", "firmware-round/assets": "*.*",
            "release/rp2040-128": "*.uf2", "firmware-rp2040": "*.[ip][ny]*", "firmware-rp2040/include": "*.h",
            "firmware-rp2040/src": "*.*", "firmware-rp2040/assets": "*.*",
+           "release/atoms3": "*.bin", "firmware-atoms3": "*.[icp][nsy]*", "firmware-atoms3/include": "*.h",
+           "firmware-atoms3/src": "*.*", "firmware-atoms3/assets": "*.*",
            "release/m5plus": "*.bin", "firmware-m5": "*.[icp][nsy]*", "firmware-m5/include": "*.h",
            "firmware-m5/src": "*.*", "firmware-m5/assets": "*.*",
            "firmware-cyd/assets": "*.*",
